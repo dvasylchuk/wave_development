@@ -5,7 +5,7 @@
   var data = null, st = { typeId: null, qty: 1, heard: null };
   var HEARD = ['Instagram', 'Telegram', 'Лист студради', 'Від друзів', 'Slack', 'Постер'];
 
-  var show = function (id) { ['loading', 'event', 'checkout', 'missing'].forEach(function (x) { $('#' + x).hidden = x !== id; }); $('#buybar').hidden = id !== 'event' || !current(); $('#foot').hidden = id === 'loading'; window.scrollTo(0, 0); };
+  var show = function (id) { ['loading', 'event', 'checkout', 'missing'].forEach(function (x) { $('#' + x).hidden = x !== id; }); $('#buybar').hidden = id !== 'event' || !current(); document.body.classList.toggle('hasbar', !$('#buybar').hidden); $('#foot').hidden = id === 'loading'; window.scrollTo(0, 0); };
   var items = function () { var o = data.offer; return (o.wave ? [o.wave] : []).concat(o.extras); };
   var current = function () { return data && items().find(function (i) { return i.id === st.typeId; }); };
 
