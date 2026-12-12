@@ -3,8 +3,7 @@ import { migrate } from './migrate';
 
 /**
  * First event: Next Wave Party 18.12.2026, Мала опера. Created as a draft; publish it from the admin.
- * Totals are what is LEFT after the WayForPay sales on 12.12 (Early Birds 30 − 22 sold, trio 20 − 1), so the two
- * systems together can't sell more than planned while both are open. Adjust in the admin if WFP sells more.
+ * Totals are the seats LEFT on 12.12 (Early Birds 30 − 22 already sold earlier, trio 20 − 1). Adjust in the admin.
  * Idempotent: does nothing if the event already exists.
  */
 const main = async () => {
