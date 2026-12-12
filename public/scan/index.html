@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#061316">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Wave · вхід</title>
+<link rel="manifest" href="/scan/manifest.webmanifest">
+<link rel="icon" href="/img/logo.webp">
+<link rel="apple-touch-icon" href="/img/logo.webp">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/scan/scan.css">
+</head>
+<body>
+<form id="login" class="f wrap view" style="max-width:420px" hidden>
+  <h1 style="font-size:26px">Сканер на вході</h1>
+  <label>Пошта<input id="lemail" type="email" autocomplete="username" required></label>
+  <label>Пароль<input id="lpass" type="password" autocomplete="current-password" required></label>
+  <p id="lerr" class="err" hidden></p>
+  <button class="btn">Увійти</button>
+</form>
+<main id="app" class="wrap" hidden>
+  <header class="bar"><select id="ev" aria-label="Подія"></select><span id="net" class="pill">онлайн</span></header>
+  <h1 class="count"><span id="inside">0</span><small> з <span id="total">0</span> всередині</small></h1>
+  <div class="cam"><video id="video" playsinline muted></video><canvas id="canvas" hidden></canvas><div class="frame"></div>
+    <div class="res wait" id="res" role="status" aria-live="assertive">Наведи камеру на QR</div></div>
+  <p class="row"><button class="btn" id="startcam" type="button">Увімкнути камеру</button><button class="btn ghost" id="torch" type="button" hidden>Ліхтарик</button></p>
+  <form id="manual" class="row"><input id="code" placeholder="Код з квитка, 14 символів" autocapitalize="characters" autocomplete="off"><button class="btn ghost">Перевірити</button></form>
+  <p class="muted small">Без інтернету сканер перевіряє за списком квитків на телефоні й відправляє проходи, коли зв'язок повернеться. Список оновлено: <span id="synced">—</span>. Чекають відправки: <span id="queue">0</span>.</p>
+</main>
+<script src="/vendor/jsQR.js"></script>
+<script src="/scan/scan.js"></script>
+</body>
+</html>

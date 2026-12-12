@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Квиток · Next Wave Party</title>
+<meta name="theme-color" content="#061316">
+<link rel="icon" href="/img/logo.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="view wrap">
+  <div id="wait"><h1 style="font-size:clamp(26px,4vw,38px)">Перевіряємо оплату</h1><p class="muted" id="waitmsg">Зазвичай це кілька секунд. Сторінка оновиться сама.</p></div>
+  <div id="paid" hidden>
+    <h1 style="font-size:clamp(28px,4vw,40px)">До зустрічі <span class="glow" id="date"></span></h1>
+    <p class="muted" style="margin:10px 0 4px" id="msg"></p>
+    <p class="mono small muted" style="margin:0 0 22px" id="facts"></p>
+    <div class="stubs" id="stubs"></div>
+    <p class="muted small" style="margin:20px 0 0">Збережи цю сторінку або лист: квиток завжди відкривається за цим посиланням. Не публікуй QR у соцмережах, його можна використати лише раз.</p>
+  </div>
+  <div id="bad" hidden><h1 style="font-size:clamp(26px,4vw,38px)" id="badtitle"></h1><p class="muted" id="badmsg"></p><p><a class="btn" id="again">Спробувати ще раз</a></p></div>
+</main>
+<script src="/ticket.js"></script>
+</body>
+</html>

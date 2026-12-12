@@ -1,0 +1,22 @@
+.top{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding-block:14px;border-bottom:1px solid var(--line)}
+.top select{width:auto;max-width:260px;padding:8px 10px}
+#tabs{display:flex;gap:6px;flex-wrap:wrap;flex:1}
+#tabs button{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--mute);font:14px Inter,sans-serif;cursor:pointer}
+#tabs button.on{background:var(--glow);color:#03181c;border-color:var(--glow)}
+h3{font-size:16px;margin-bottom:8px}
+.kpis{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));margin-bottom:16px}
+.kpi b{display:block;font-family:Unbounded,sans-serif;font-size:clamp(20px,2.6vw,28px);font-weight:600;white-space:nowrap}
+.grid2{display:grid;gap:16px}@media(min-width:1000px){.grid2{grid-template-columns:minmax(0,7fr) minmax(0,3fr);align-items:start}}
+.side{display:grid;gap:16px}
+.days{display:flex;gap:8px;align-items:flex-end;height:130px;overflow-x:auto}
+.days div{display:grid;align-content:end;gap:4px;text-align:center;font-size:12px;height:100%;min-width:34px}
+.days i{display:block;background:linear-gradient(var(--glow),#2a8fa0);border-radius:6px 6px 2px 2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.row input,.row select{flex:1 1 180px;width:auto}
+.row3{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.type{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));padding:12px;border:1px solid var(--line);border-radius:14px;margin-bottom:10px;align-items:end}
+.type label{font-size:12px}.type input,.type select{padding:8px 10px;font-size:15px}
+.badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--line)}
+.badge.paid{color:var(--ok);border-color:var(--ok)}.badge.refunded,.badge.failed{color:var(--bad);border-color:var(--bad)}
+.link{background:none;border:0;color:var(--glow);cursor:pointer;font:inherit;padding:0;text-decoration:underline}
+.ok{color:var(--ok)}

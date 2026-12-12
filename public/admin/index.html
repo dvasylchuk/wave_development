@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Wave · адмінка</title>
+<link rel="icon" href="/img/logo.webp">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<form id="login" class="f wrap view" style="max-width:420px" hidden>
+  <h1 style="font-size:28px">Вхід</h1>
+  <label>Пошта<input id="lemail" type="email" autocomplete="username" required></label>
+  <label>Пароль<input id="lpass" type="password" autocomplete="current-password" required></label>
+  <p id="lerr" class="err" hidden></p>
+  <button class="btn" type="submit">Увійти</button>
+</form>
+
+<div id="app" hidden>
+  <header class="top wrap">
+    <b class="disp glow" style="font-size:22px">wave</b>
+    <select id="evsel" aria-label="Подія"></select>
+    <nav id="tabs">
+      <button data-t="stats" class="on">Продажі</button><button data-t="orders">Замовлення</button><button data-t="links">Посилання</button><button data-t="event">Подія</button><button data-t="team">Команда</button>
+    </nav>
+    <span class="muted small" id="me"></span><button class="btn ghost small" id="logout">Вийти</button>
+  </header>
+
+  <main class="wrap view">
+    <section id="t-stats">
+      <div class="kpis" id="kpis"></div>
+      <div class="grid2">
+        <div class="panel"><h3>Продажі за джерелами</h3><p class="muted small">Останній клік перед замовленням. «Перший дотик» — скільки оплат почались із цього посилання.</p>
+          <div class="scroll"><table><thead><tr><th>Посилання</th><th class="n">Кліки</th><th class="n">Замовлення</th><th class="n">Оплати</th><th class="n">Конв.</th><th class="n">Виручка</th><th class="n">Сер. чек</th><th class="n">Перший дотик</th></tr></thead><tbody id="src"></tbody></table></div></div>
+        <div class="side">
+          <div class="panel"><h3>Оплати по днях</h3><div class="days" id="days"></div></div>
+          <div class="panel"><h3>Хвилі</h3><div id="wavestat"></div></div>
+          <div class="panel"><h3>«Звідки дізнались»</h3><div id="heard"></div></div>
+          <div class="panel"><h3>Браузери</h3><div id="browsers"></div></div>
+        </div>
+      </div>
+      <p><a class="btn ghost small" id="csv">Експорт замовлень CSV</a></p>
+    </section>
+
+    <section id="t-orders" hidden>
+      <form id="ofind" class="row"><input id="oq" placeholder="Ім'я, пошта, телефон або номер"><select id="ost"><option value="">Усі</option><option value="paid">Оплачені</option><option value="pending">Очікують</option><option value="refunded">Повернені</option><option value="failed">Не пройшли</option><option value="expired">Прострочені</option></select><button class="btn small">Знайти</button></form>
+      <div class="scroll"><table><thead><tr><th>Коли</th><th>Номер</th><th>Стан</th><th>Покупець</th><th>Квитки</th><th class="n">Сума</th><th>Джерело</th><th>Лист</th><th></th></tr></thead><tbody id="orders"></tbody></table></div>
+    </section>
+
+    <section id="t-links" hidden>
+      <div class="panel"><h3>Нове коротке посилання</h3>
+        <form id="lform" class="row"><input id="lname" placeholder="Назва, напр. Сторіз 14.12 з цінами" required><input id="lslug" placeholder="адреса, напр. ig-story-1412" required pattern="[a-z0-9-]{1,40}"><button class="btn small">Створити</button></form>
+        <p class="muted small">Адреса: латиниця, цифри й дефіс. Посилання веде на вибрану зверху подію.</p><p id="lmsg" class="small"></p></div>
+      <div class="scroll"><table><thead><tr><th>Назва</th><th>Посилання</th><th>Подія</th><th class="n">Кліки</th><th></th></tr></thead><tbody id="links"></tbody></table></div>
+    </section>
+
+    <section id="t-event" hidden>
+      <p><button class="btn ghost small" id="newev">Нова подія</button></p>
+      <form id="eform" class="f panel">
+        <div class="row3"><label>Назва<input id="e-title" required></label><label>Адреса сторінки (/e/…)<input id="e-slug" required pattern="[a-z0-9-]{2,60}"></label><label>Бренд<input id="e-brand" required></label></div>
+        <div class="row3"><label>Початок (за часом твого телефона)<input id="e-start" type="datetime-local" required></label><label>Місце<input id="e-venue" required></label><label>Адреса<input id="e-address" required></label></div>
+        <label>Опис<textarea id="e-desc"></textarea></label>
+        <label>Примітка дрібно (вік, бар)<textarea id="e-notes" style="min-height:60px"></textarea></label>
+        <div class="row3"><label>Постер (адреса картинки)<input id="e-poster" placeholder="/img/poster.webp"></label><label>Посилання на мапу<input id="e-map"></label><label>Ліміт квитків на замовлення<input id="e-limit" type="number" min="1" placeholder="без ліміту"></label></div>
+        <div class="row3"><label>Місткість залу, людей<input id="e-capacity" type="number" min="1" placeholder="без ліміту"></label><span></span><span></span></div>
+        <div class="row3"><label>Стан<select id="e-status"><option value="draft">Чернетка</option><option value="published">У продажу</option><option value="closed">Продаж закрито</option></select></label><label>Оплата<select id="e-provider"><option value="monobank">monobank</option><option value="fake">Тестова</option></select></label><span></span></div>
+        <p id="emsg" class="small"></p>
+        <button class="btn">Зберегти подію</button>
+      </form>
+      <div class="panel" style="margin-top:16px"><h3>Квитки й хвилі</h3>
+        <p class="muted small">Хвиля: у продажу лише перша, де є місця; закінчилась — відкривається наступна. Додатковий квиток (як «на трьох») продається разом з поточною хвилею. Ціна: фіксована, за датами (з дати → ціна) або «× ціна хвилі + N».</p>
+        <div id="types"></div>
+        <p><button class="btn ghost small" id="addwave" type="button">+ Хвиля</button> <button class="btn ghost small" id="addextra" type="button">+ Додатковий квиток</button></p>
+        <p id="tmsg" class="small"></p>
+        <button class="btn" id="savetypes" type="button">Зберегти квитки</button>
+      </div>
+    </section>
+
+    <section id="t-team" hidden>
+      <div class="panel"><h3>Додати людину</h3><form id="uform" class="row"><input id="uemail" type="email" placeholder="пошта" required><input id="upass" type="text" placeholder="пароль від 10 символів" required minlength="10"><select id="urole"><option value="scanner">Сканер на вході</option><option value="admin">Адмін</option></select><button class="btn small">Додати</button></form><p id="umsg" class="small"></p></div>
+      <div class="scroll"><table><thead><tr><th>Пошта</th><th>Роль</th><th></th></tr></thead><tbody id="users"></tbody></table></div>
+      <p class="muted small">Сканер на вході: <a href="/scan">/scan</a> (відкрий на телефоні, увійди акаунтом зі сканером).</p>
+    </section>
+  </main>
+</div>
+<script src="/admin/admin.js"></script>
+</body>
+</html>

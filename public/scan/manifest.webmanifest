@@ -1,0 +1,2 @@
+{ "name": "Wave · вхід", "short_name": "Wave вхід", "start_url": "/scan/", "scope": "/scan/", "display": "standalone", "background_color": "#061316", "theme_color": "#061316",
+  "icons": [{ "src": "/img/logo.webp", "sizes": "512x512", "type": "image/webp" }] }

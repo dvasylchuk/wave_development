@@ -1,0 +1,202 @@
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var uah = function (n) { return Number(n || 0).toLocaleString('uk-UA') + ' ₴'; };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var me = null, events = [], evId = null, tab = 'stats', types = [];
+  var STATUS = { paid: 'оплачено', pending: 'очікує', failed: 'не пройшла', expired: 'прострочено', refunded: 'повернено', review: 'перевірити суму' };
+
+  function api(path, opts) {
+    opts = opts || {};
+    return fetch(path, { method: opts.method || 'GET', credentials: 'same-origin', headers: opts.body ? { 'content-type': 'application/json' } : {}, body: opts.body ? JSON.stringify(opts.body) : undefined })
+      .then(function (r) {
+        if (r.status === 401) { showLogin(); throw new Error('Потрібно увійти'); }
+        return r.status === 204 ? {} : r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Помилка'); return j; });
+      });
+  }
+  function showLogin() { $('#login').hidden = false; $('#app').hidden = true; }
+  function msg(id, text, ok) { var e = $(id); e.textContent = text; e.className = 'small ' + (ok ? 'ok' : 'err'); }
+
+  $('#login').addEventListener('submit', function (e) {
+    e.preventDefault();
+    api('/api/staff/login', { method: 'POST', body: { email: $('#lemail').value, password: $('#lpass').value } })
+      .then(start).catch(function (er) { $('#lerr').textContent = er.message; $('#lerr').hidden = false; });
+  });
+  $('#logout').onclick = function () { api('/api/staff/logout', { method: 'POST' }).then(showLogin); };
+
+  function start(u) {
+    me = u;
+    if (u.role === 'scanner') { location.href = '/scan'; return; }
+    $('#login').hidden = true; $('#app').hidden = false;
+    $('#me').textContent = u.email;
+    document.querySelector('[data-t="team"]').hidden = u.role !== 'owner';
+    loadEvents();
+  }
+  function loadEvents(selectId) {
+    return api('/api/admin/events').then(function (j) {
+      events = j.events;
+      if (selectId) evId = selectId;
+      if (!evId || !events.some(function (e) { return e.id === evId; })) evId = events.length ? events[0].id : null;
+      $('#evsel').innerHTML = events.map(function (e) { return '<option value="' + e.id + '"' + (e.id === evId ? ' selected' : '') + '>' + esc(e.title) + ' · ' + new Date(e.starts_at).toLocaleDateString('uk-UA') + '</option>'; }).join('') || '<option>Подій ще немає</option>';
+      if (!evId) { tab = 'event'; newEvent(); }
+      show(tab);
+    });
+  }
+  $('#evsel').onchange = function () { evId = Number(this.value); show(tab); };
+  $('#tabs').onclick = function (e) { var b = e.target.closest('button'); if (b) show(b.dataset.t); };
+
+  function show(t) {
+    tab = t;
+    document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.t === t); });
+    ['stats', 'orders', 'links', 'event', 'team'].forEach(function (x) { $('#t-' + x).hidden = x !== t; });
+    if (t === 'stats' && evId) loadStats();
+    if (t === 'orders') loadOrders();
+    if (t === 'links') loadLinks();
+    if (t === 'event' && evId) loadEvent();
+    if (t === 'team') loadUsers();
+  }
+
+  // ── Продажі ──
+  function loadStats() {
+    api('/api/admin/events/' + evId + '/stats').then(function (s) {
+      var clicks = s.sources.reduce(function (n, r) { return n + r.clicks; }, 0);
+      var tt = s.totals;
+      $('#kpis').innerHTML = [['Входів продано', tt.entries], ['Виручка', uah(tt.revenue)], ['Оплат', tt.paid], ['Кліки по посиланнях', clicks],
+        ['Середній чек', tt.paid ? uah(Math.round(tt.revenue / tt.paid)) : '—'], ['Пройшли на вході', tt.inside]]
+        .map(function (k) { return '<div class="panel kpi"><span class="muted small">' + k[0] + '</span><b>' + esc(k[1]) + '</b></div>'; }).join('');
+      $('#src').innerHTML = s.sources.map(function (r) {
+        var name = r.slug ? (r.name ? esc(r.name) + '<div class="mono small muted">/go/' + esc(r.slug) + '</div>' : '<span class="mono">' + esc(r.slug) + '</span>') : '<span class="muted">Без посилання (напряму)</span>';
+        return '<tr><td>' + name + '</td><td class="n">' + r.clicks + '</td><td class="n">' + r.orders + '</td><td class="n">' + r.paid + '</td><td class="n">' + (r.clicks ? (r.paid / r.clicks * 100).toFixed(1) + '%' : '—') +
+          '</td><td class="n">' + uah(r.revenue) + '</td><td class="n">' + (r.paid ? uah(Math.round(r.revenue / r.paid)) : '—') + '</td><td class="n">' + r.first_paid + '</td></tr>';
+      }).join('') || '<tr><td colspan="8" class="muted">Ще немає ні кліків, ні замовлень.</td></tr>';
+      var max = Math.max.apply(null, s.days.map(function (d) { return d.entries; }).concat([1]));
+      $('#days').innerHTML = s.days.map(function (d) { return '<div title="' + d.orders + ' оплат"><b class="mono">' + d.entries + '</b><i style="height:' + Math.max(4, d.entries / max * 90) + 'px"></i><span class="muted">' + d.day.slice(8) + '.' + d.day.slice(5, 7) + '</span></div>'; }).join('') || '<span class="muted small">Оплат ще немає</span>';
+      $('#wavestat').innerHTML = s.types.map(function (t) { return '<div class="line"><span>' + esc(t.name) + (t.people > 1 ? ' (×' + t.people + ')' : '') + '</span><span class="mono">' + t.sold + ' / ' + t.total + ' · ' + uah(t.revenue) + '</span></div>'; }).join('');
+      $('#heard').innerHTML = s.heard.map(function (h) { return '<div class="line"><span>' + esc(h.heard) + '</span><b>' + h.n + '</b></div>'; }).join('') || '<span class="muted small">Ніхто не вказав</span>';
+      $('#browsers').innerHTML = s.browsers.map(function (b) { return '<div class="line"><span>' + esc(b.browser || '—') + '</span><span>' + b.paid + ' з ' + b.orders + '</span></div>'; }).join('') || '<span class="muted small">—</span>';
+      $('#csv').href = '/api/admin/events/' + evId + '/orders.csv';
+    }).catch(function () { /* shown via login */ });
+  }
+
+  // ── Замовлення ──
+  function loadOrders() {
+    var q = new URLSearchParams({ q: $('#oq').value.trim(), status: $('#ost').value });
+    if (evId) q.set('event', evId);
+    api('/api/admin/orders?' + q).then(function (j) {
+      $('#orders').innerHTML = j.orders.map(function (o) {
+        var mail = o.status !== 'paid' ? '' : o.mail_sent_at ? '<span class="ok">надіслано</span>' : '<span class="err" title="' + esc(o.mail_error) + '">не надіслано</span>';
+        var act = o.status === 'paid' ? '<button class="link" data-resend="' + o.id + '">Надіслати ще раз</button>' + (me.role === 'owner' ? ' · <button class="link" data-refund="' + o.id + '" data-code="' + esc(o.code) + '" data-sum="' + o.total_uah + '">Повернути</button>' : '') : '';
+        return '<tr><td>' + new Date(o.created_at).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '</td><td class="mono">' + esc(o.code) +
+          '</td><td><span class="badge ' + o.status + '">' + (STATUS[o.status] || o.status) + '</span></td><td>' + esc(o.name) + '<div class="small muted">' + esc(o.email) + ' · ' + esc(o.phone) + '</div></td><td>' + esc(o.items) +
+          (o.checked_in ? '<div class="small ok">пройшли: ' + o.checked_in + '</div>' : '') + '</td><td class="n">' + uah(o.total_uah) + '</td><td class="mono small">' + esc(o.source_last || '—') + (o.heard ? '<div class="muted">' + esc(o.heard) + '</div>' : '') + '</td><td>' + mail + '</td><td>' + act + '</td></tr>';
+      }).join('') || '<tr><td colspan="9" class="muted">Замовлень немає</td></tr>';
+    });
+  }
+  $('#ofind').addEventListener('submit', function (e) { e.preventDefault(); loadOrders(); });
+  $('#orders').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.resend) { b.disabled = true; api('/api/admin/orders/' + b.dataset.resend + '/resend', { method: 'POST' }).then(function () { b.textContent = 'Надіслано'; }).catch(function (er) { b.disabled = false; b.textContent = er.message; }); }
+    if (b.dataset.refund) {
+      if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = 'Точно повернути ' + uah(b.dataset.sum) + '? Натисни ще раз'; return; }
+      b.disabled = true;
+      api('/api/admin/orders/' + b.dataset.refund + '/refund', { method: 'POST' }).then(loadOrders).catch(function (er) { b.disabled = false; b.textContent = er.message; });
+    }
+  });
+
+  // ── Посилання ──
+  function loadLinks() {
+    api('/api/admin/links').then(function (j) {
+      $('#links').innerHTML = j.links.filter(function (l) { return !evId || !l.event_slug || events.some(function (e) { return e.id === evId && e.slug === l.event_slug; }); }).map(function (l) {
+        var url = location.origin + '/go/' + l.slug;
+        return '<tr><td>' + esc(l.name) + '</td><td class="mono small">' + esc(url) + '</td><td class="small">' + esc(l.event_title || 'поточна подія') + '</td><td class="n">' + l.clicks + '</td><td><button class="link" data-copy="' + esc(url) + '">Копіювати</button></td></tr>';
+      }).join('') || '<tr><td colspan="5" class="muted">Посилань ще немає</td></tr>';
+    });
+  }
+  $('#links').addEventListener('click', function (e) { var b = e.target.closest('[data-copy]'); if (!b) return; (navigator.clipboard ? navigator.clipboard.writeText(b.dataset.copy) : Promise.reject()).then(function () { b.textContent = 'Скопійовано'; }).catch(function () { b.textContent = b.dataset.copy; }); });
+  $('#lform').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var slug = $('#lslug').value.trim().toLowerCase();
+    api('/api/admin/links', { method: 'POST', body: { slug: slug, name: $('#lname').value.trim(), eventId: evId } })
+      .then(function () { msg('#lmsg', 'Готово: ' + location.origin + '/go/' + slug, true); $('#lslug').value = ''; $('#lname').value = ''; loadLinks(); })
+      .catch(function (er) { msg('#lmsg', er.message); });
+  });
+
+  // ── Подія ──
+  var toLocal = function (iso) { var d = new Date(iso); var p = function (n) { return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+  var editing = null;
+  function fillEvent(e) {
+    $('#e-title').value = e.title || ''; $('#e-slug').value = e.slug || ''; $('#e-brand').value = e.brand || 'Next Wave Party';
+    $('#e-start').value = e.starts_at ? toLocal(e.starts_at) : ''; $('#e-venue').value = e.venue || ''; $('#e-address').value = e.address || '';
+    $('#e-desc').value = e.description || ''; $('#e-notes').value = e.notes || ''; $('#e-poster').value = e.poster_url || ''; $('#e-map').value = e.map_url || '';
+    $('#e-limit').value = e.order_limit || ''; $('#e-capacity').value = e.capacity || ''; $('#e-status').value = e.status || 'draft'; $('#e-provider').value = e.provider || 'monobank';
+  }
+  function newEvent() { editing = null; types = []; fillEvent({}); renderTypes(); $('#emsg').textContent = 'Нова подія: збережи її, потім додай квитки.'; }
+  $('#newev').onclick = function () { show('event'); newEvent(); };
+  function loadEvent() {
+    api('/api/admin/events/' + evId).then(function (j) { editing = j.event.id; fillEvent(j.event); types = j.types; renderTypes(); $('#emsg').textContent = ''; $('#tmsg').textContent = ''; });
+  }
+  $('#eform').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var num = function (id) { var v = $(id).value.trim(); return v ? Number(v) : null; };
+    var body = { title: $('#e-title').value.trim(), slug: $('#e-slug').value.trim(), brand: $('#e-brand').value.trim(), startsAt: new Date($('#e-start').value).toISOString(),
+      venue: $('#e-venue').value.trim(), address: $('#e-address').value.trim(), description: $('#e-desc').value, notes: $('#e-notes').value,
+      posterUrl: $('#e-poster').value.trim() || null, mapUrl: $('#e-map').value.trim() || null, orderLimit: num('#e-limit'), capacity: num('#e-capacity'),
+      status: $('#e-status').value, provider: $('#e-provider').value };
+    api(editing ? '/api/admin/events/' + editing : '/api/admin/events', { method: editing ? 'PUT' : 'POST', body: body })
+      .then(function (j) { msg('#emsg', 'Збережено', true); return loadEvents(j.id); })
+      .catch(function (er) { msg('#emsg', er.message); });
+  });
+
+  var MODES = { fixed: 'Фіксована', plan: 'За датами', wave_multiple: '× ціна хвилі + N' };
+  function renderTypes() {
+    $('#types').innerHTML = types.map(function (t, i) {
+      var plan = (t.price_plan || []).map(function (p) { return p.from + '=' + p.price; }).join(', ');
+      return '<div class="type" data-i="' + i + '">' +
+        '<label>' + (t.kind === 'wave' ? 'Хвиля' : 'Додатковий') + '<input data-k="name" value="' + esc(t.name) + '"></label>' +
+        '<label>Порядок<input data-k="sort" type="number" value="' + (t.sort || 0) + '"></label>' +
+        '<label>Всього<input data-k="total" type="number" min="0" value="' + (t.total || 0) + '"></label>' +
+        '<label>Людей на квиток<input data-k="people" type="number" min="1" max="10" value="' + (t.people || 1) + '"></label>' +
+        '<label>Ціна<select data-k="price_mode">' + Object.keys(MODES).filter(function (m) { return t.kind === 'extra' || m !== 'wave_multiple'; }).map(function (m) { return '<option value="' + m + '"' + (t.price_mode === m ? ' selected' : '') + '>' + MODES[m] + '</option>'; }).join('') + '</select></label>' +
+        '<label>Ціна, грн<input data-k="price_uah" type="number" min="0" value="' + (t.price_uah || 0) + '"></label>' +
+        '<label title="2026-12-14=701, 2026-12-16=801">Ціни за датами<input data-k="plan" value="' + esc(plan) + '" placeholder="2026-12-14=701"></label>' +
+        '<label>× і + N<input data-k="mult" value="' + (t.multiplier || 2) + '+' + (t.plus_uah == null ? 1 : t.plus_uah) + '"></label>' +
+        '<label>Опис<input data-k="info" value="' + esc(t.info || '') + '"></label>' +
+        '<label class="check"><input data-k="hidden" type="checkbox"' + (t.hidden ? ' checked' : '') + '> сховати</label>' +
+        '<span class="small muted">Продано: ' + (t.sold || 0) + (t.sold ? '' : ' · <button type="button" class="link" data-del="' + i + '">видалити</button>') + '</span></div>';
+    }).join('') || '<p class="muted small">Квитків ще немає.</p>';
+  }
+  function readTypes() {
+    document.querySelectorAll('#types .type').forEach(function (row) {
+      var t = types[Number(row.dataset.i)], v = function (k) { return row.querySelector('[data-k="' + k + '"]'); };
+      t.name = v('name').value.trim(); t.sort = Number(v('sort').value) || 0; t.total = Number(v('total').value) || 0; t.people = Number(v('people').value) || 1;
+      t.price_mode = v('price_mode').value; t.price_uah = Number(v('price_uah').value) || 0; t.info = v('info').value; t.hidden = v('hidden').checked;
+      t.price_plan = v('plan').value.split(',').map(function (s) { var m = s.trim().match(/^(\d{4}-\d{2}-\d{2})\s*=\s*(\d+)$/); return m ? { from: m[1], price: Number(m[2]) } : null; }).filter(Boolean);
+      var m = v('mult').value.match(/^(\d+)\s*\+\s*(\d+)$/); t.multiplier = m ? Number(m[1]) : 2; t.plus_uah = m ? Number(m[2]) : 1;
+    });
+  }
+  $('#types').addEventListener('click', function (e) { var b = e.target.closest('[data-del]'); if (!b) return; readTypes(); types.splice(Number(b.dataset.del), 1); renderTypes(); });
+  $('#addwave').onclick = function () { readTypes(); var n = types.filter(function (t) { return t.kind === 'wave'; }).length; types.push({ kind: 'wave', name: 'Хвиля ' + (n + 1), sort: n + 1, total: 40, people: 1, price_mode: 'fixed', price_uah: 0, price_plan: [] }); renderTypes(); };
+  $('#addextra').onclick = function () { readTypes(); types.push({ kind: 'extra', name: 'Квиток на трьох', sort: 90, total: 20, people: 3, price_mode: 'plan', price_uah: 0, price_plan: [], info: 'Вхід для 3 людей' }); renderTypes(); };
+  $('#savetypes').onclick = function () {
+    if (!editing) { msg('#tmsg', 'Спершу збережи подію'); return; }
+    readTypes();
+    var body = types.map(function (t) { return { id: t.id, kind: t.kind, name: t.name, info: t.info || '', sort: t.sort, total: t.total, people: t.people, priceMode: t.price_mode, price: t.price_uah, plan: t.price_plan, multiplier: t.multiplier || 2, plus: t.plus_uah == null ? 1 : t.plus_uah, salesFrom: t.sales_from || null, salesUntil: t.sales_until || null, hidden: !!t.hidden }; });
+    api('/api/admin/events/' + editing + '/types', { method: 'PUT', body: body }).then(function () { msg('#tmsg', 'Збережено', true); loadEvent(); }).catch(function (er) { msg('#tmsg', er.message); });
+  };
+
+  // ── Команда ──
+  function loadUsers() {
+    api('/api/admin/users').then(function (j) {
+      $('#users').innerHTML = j.users.map(function (u) { return '<tr><td>' + esc(u.email) + '</td><td>' + ({ owner: 'власник', admin: 'адмін', scanner: 'сканер' }[u.role]) + '</td><td>' + (u.role === 'owner' ? '' : '<button class="link" data-uid="' + u.id + '">Видалити</button>') + '</td></tr>'; }).join('');
+    }).catch(function () { /* not owner */ });
+  }
+  $('#users').addEventListener('click', function (e) { var b = e.target.closest('[data-uid]'); if (b) api('/api/admin/users/' + b.dataset.uid, { method: 'DELETE' }).then(loadUsers); });
+  $('#uform').addEventListener('submit', function (e) {
+    e.preventDefault();
+    api('/api/admin/users', { method: 'POST', body: { email: $('#uemail').value.trim(), password: $('#upass').value, role: $('#urole').value } })
+      .then(function () { msg('#umsg', 'Додано. Передай пароль цій людині особисто.', true); $('#uemail').value = ''; $('#upass').value = ''; loadUsers(); })
+      .catch(function (er) { msg('#umsg', er.message); });
+  });
+
+  api('/api/staff/me').then(start).catch(showLogin);
+  setInterval(function () { if (!$('#app').hidden && tab === 'stats' && evId && !document.hidden) loadStats(); }, 30000);
+})();

@@ -1,0 +1,252 @@
+import { Router, type NextFunction, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import { pool, tx } from '../db';
+import { clearSession, hash, login, requireRole, setSession, type StaffRequest } from '../lib/auth';
+import { deliver, offerFor, refund } from '../services/orders';
+
+const router = Router();
+const wrap = (fn: (req: StaffRequest, res: Response) => Promise<unknown>) => (req: StaffRequest, res: Response, next: NextFunction) => { fn(req, res).catch(next); };
+const bad = (res: Response, error: string, status = 400) => res.status(status).json({ error });
+
+// ── Session ────────────────────────────────────────────────────────────────────
+const loginLimiter = rateLimit({ windowMs: 15 * 60_000, max: process.env.NODE_ENV === 'test' ? 1000 : 10, standardHeaders: true, legacyHeaders: false });
+router.post('/api/staff/login', loginLimiter, wrap(async (req, res) => {
+  const p = z.object({ email: z.string().email(), password: z.string().min(1).max(200) }).safeParse(req.body);
+  if (!p.success) return bad(res, 'Вкажи пошту й пароль');
+  const s = await login(p.data.email, p.data.password);
+  if (!s) return bad(res, 'Невірна пошта або пароль', 401);
+  setSession(res, s);
+  res.json(s);
+}));
+router.post('/api/staff/logout', (_req, res) => { clearSession(res); res.status(204).end(); });
+router.get('/api/staff/me', requireRole('scanner'), (req: StaffRequest, res) => res.json(req.staff));
+
+const admin = Router();
+admin.use('/api/admin', requireRole('admin'));
+
+// ── Events and ticket types ────────────────────────────────────────────────────
+const EventBody = z.object({
+  slug: z.string().regex(/^[a-z0-9-]{2,60}$/),
+  brand: z.string().trim().min(1).max(60),
+  title: z.string().trim().min(1).max(120),
+  startsAt: z.string().datetime({ offset: true }),
+  venue: z.string().trim().min(1).max(120),
+  address: z.string().trim().min(1).max(200),
+  mapUrl: z.string().url().max(500).nullable().optional(),
+  description: z.string().max(3000).default(''),
+  notes: z.string().max(1000).default(''),
+  posterUrl: z.string().max(500).nullable().optional(),
+  status: z.enum(['draft', 'published', 'closed']),
+  provider: z.enum(['monobank', 'fake']),
+  orderLimit: z.number().int().positive().nullable().optional(),
+  capacity: z.number().int().positive().nullable().optional(),
+});
+const TypeBody = z.object({
+  id: z.number().int().optional(),
+  kind: z.enum(['wave', 'extra']),
+  name: z.string().trim().min(1).max(80),
+  info: z.string().max(200).default(''),
+  sort: z.number().int(),
+  total: z.number().int().min(0).max(100000),
+  people: z.number().int().min(1).max(10),
+  priceMode: z.enum(['fixed', 'plan', 'wave_multiple']),
+  price: z.number().int().min(0).max(1000000),
+  plan: z.array(z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), price: z.number().int().min(0) })).max(20).default([]),
+  multiplier: z.number().int().min(1).max(10).default(2),
+  plus: z.number().int().min(0).max(10000).default(1),
+  salesFrom: z.string().datetime({ offset: true }).nullable().optional(),
+  salesUntil: z.string().datetime({ offset: true }).nullable().optional(),
+  hidden: z.boolean().default(false),
+});
+
+admin.get('/api/admin/events', wrap(async (_req, res) => {
+  const r = await pool.query(`SELECT e.id, e.slug, e.title, e.starts_at, e.status, e.provider, b.name AS brand,
+      (SELECT COALESCE(SUM(total_uah), 0) FROM orders o WHERE o.event_id = e.id AND o.status = 'paid')::int AS revenue,
+      (SELECT COUNT(*) FROM tickets k WHERE k.event_id = e.id AND NOT k.void)::int AS entries
+    FROM events e JOIN brands b ON b.id = e.brand_id ORDER BY e.starts_at DESC`);
+  res.json({ events: r.rows });
+}));
+
+admin.get('/api/admin/events/:id', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const e = (await pool.query(`SELECT e.*, b.name AS brand FROM events e JOIN brands b ON b.id = e.brand_id WHERE e.id = $1`, [id])).rows[0];
+  if (!e) return bad(res, 'Не знайдено', 404);
+  const types = (await pool.query(`SELECT * FROM ticket_types WHERE event_id = $1 ORDER BY kind DESC, sort, id`, [id])).rows;
+  const sold = (await pool.query(`SELECT i.ticket_type_id, SUM(i.qty)::int AS sold FROM order_items i JOIN orders o ON o.id = i.order_id
+    WHERE o.event_id = $1 AND o.status = 'paid' GROUP BY 1`, [id])).rows;
+  res.json({ event: e, types: types.map((t) => ({ ...t, sold: sold.find((s) => s.ticket_type_id === t.id)?.sold ?? 0 })), offer: await offerFor(id) });
+}));
+
+const saveEvent = async (id: number | null, b: z.infer<typeof EventBody>) => tx(async (c) => {
+  const brandSlug = b.brand.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'brand';
+  const brand = await c.query<{ id: number }>(`INSERT INTO brands (slug, name) VALUES ($1, $2) ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name RETURNING id`, [brandSlug, b.brand]);
+  const vals = [b.slug, brand.rows[0].id, b.title, b.startsAt, b.venue, b.address, b.mapUrl ?? null, b.description, b.notes, b.posterUrl ?? null, b.status, b.provider, b.orderLimit ?? null, b.capacity ?? null];
+  if (id === null) {
+    return (await c.query<{ id: number }>(`INSERT INTO events (slug, brand_id, title, starts_at, venue, address, map_url, description, notes, poster_url, status, provider, order_limit, capacity)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`, vals)).rows[0].id;
+  }
+  await c.query(`UPDATE events SET slug=$1, brand_id=$2, title=$3, starts_at=$4, venue=$5, address=$6, map_url=$7, description=$8, notes=$9, poster_url=$10, status=$11, provider=$12, order_limit=$13, capacity=$14 WHERE id=$15`, [...vals, id]);
+  return id;
+});
+admin.post('/api/admin/events', wrap(async (req, res) => {
+  const p = EventBody.safeParse(req.body);
+  if (!p.success) return bad(res, 'Перевір поля події: ' + p.error.issues.map((i) => i.path.join('.')).join(', '));
+  try { res.status(201).json({ id: await saveEvent(null, p.data) }); } catch (e) {
+    if ((e as { code?: string }).code === '23505') return bad(res, 'Подія з такою адресою вже є', 409);
+    throw e;
+  }
+}));
+admin.put('/api/admin/events/:id', wrap(async (req, res) => {
+  const p = EventBody.safeParse(req.body);
+  if (!p.success) return bad(res, 'Перевір поля події: ' + p.error.issues.map((i) => i.path.join('.')).join(', '));
+  try { res.json({ id: await saveEvent(Number(req.params.id), p.data) }); } catch (e) {
+    if ((e as { code?: string }).code === '23505') return bad(res, 'Подія з такою адресою вже є', 409);
+    throw e;
+  }
+}));
+
+/** Replace the event's ticket types. Types that already have orders can be edited but not deleted. */
+admin.put('/api/admin/events/:id/types', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const p = z.array(TypeBody).max(30).safeParse(req.body);
+  if (!p.success) return bad(res, 'Перевір типи квитків: ' + p.error.issues.map((i) => i.path.join('.')).join(', '));
+  if (p.data.some((t) => t.kind === 'wave' && t.priceMode === 'wave_multiple')) return bad(res, 'Хвиля не може коштувати «× ціна хвилі»: обери фіксовану ціну або за датами');
+  const err = await tx(async (c) => {
+    const existing = (await c.query<{ id: number }>('SELECT id FROM ticket_types WHERE event_id = $1 FOR UPDATE', [id])).rows.map((r) => r.id);
+    const keep = new Set(p.data.filter((t) => t.id).map((t) => t.id!));
+    for (const t of p.data) if (t.id && !existing.includes(t.id)) return 'Тип квитка з іншої події';
+    const gone = existing.filter((x) => !keep.has(x));
+    if (gone.length) {
+      const used = await c.query('SELECT 1 FROM order_items WHERE ticket_type_id = ANY($1) LIMIT 1', [gone]);
+      if (used.rowCount) return 'Тип, на який уже є замовлення, не можна видалити. Сховай його.';
+      await c.query('DELETE FROM ticket_types WHERE id = ANY($1)', [gone]);
+    }
+    for (const t of p.data) {
+      const v = [t.kind, t.name, t.info, t.sort, t.total, t.people, t.priceMode, t.price, JSON.stringify(t.plan), t.multiplier, t.plus, t.salesFrom ?? null, t.salesUntil ?? null, t.hidden];
+      if (t.id) await c.query(`UPDATE ticket_types SET kind=$1, name=$2, info=$3, sort=$4, total=$5, people=$6, price_mode=$7, price_uah=$8, price_plan=$9, multiplier=$10, plus_uah=$11, sales_from=$12, sales_until=$13, hidden=$14 WHERE id=$15`, [...v, t.id]);
+      else await c.query(`INSERT INTO ticket_types (kind, name, info, sort, total, people, price_mode, price_uah, price_plan, multiplier, plus_uah, sales_from, sales_until, hidden, event_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, [...v, id]);
+    }
+    return null;
+  });
+  if (err) return bad(res, err, 409);
+  res.json({ ok: true });
+}));
+
+// ── Tracking links ─────────────────────────────────────────────────────────────
+admin.get('/api/admin/links', wrap(async (_req, res) => {
+  const r = await pool.query(`SELECT l.id, l.slug, l.name, l.created_at, e.slug AS event_slug, e.title AS event_title,
+      (SELECT COUNT(*) FROM clicks c WHERE c.link_id = l.id)::int AS clicks
+    FROM links l LEFT JOIN events e ON e.id = l.event_id ORDER BY l.created_at DESC`);
+  res.json({ links: r.rows });
+}));
+admin.post('/api/admin/links', wrap(async (req, res) => {
+  const p = z.object({ slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{1,40}$/), name: z.string().trim().min(1).max(100), eventId: z.number().int().nullable() }).safeParse(req.body);
+  if (!p.success) return bad(res, 'Адреса: лише латиниця, цифри й дефіс, до 40 символів');
+  try {
+    const r = await pool.query('INSERT INTO links (slug, name, event_id) VALUES ($1, $2, $3) RETURNING id', [p.data.slug, p.data.name, p.data.eventId]);
+    res.status(201).json({ id: r.rows[0].id });
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505') return bad(res, 'Таке посилання вже є', 409);
+    throw e;
+  }
+}));
+
+// ── Orders ─────────────────────────────────────────────────────────────────────
+admin.get('/api/admin/orders', wrap(async (req, res) => {
+  const eventId = Number(req.query.event) || null;
+  const q = typeof req.query.q === 'string' && req.query.q.trim() ? '%' + req.query.q.trim().replace(/[\\%_]/g, (c) => '\\' + c) + '%' : null;
+  const status = typeof req.query.status === 'string' && ['pending', 'paid', 'failed', 'expired', 'refunded'].includes(req.query.status) ? req.query.status : null;
+  const r = await pool.query(`SELECT o.id, o.code, o.status, o.name, o.email, o.phone, o.total_uah, o.created_at, o.paid_at, o.source_last, o.source_first, o.heard,
+      o.browser, o.mail_sent_at, o.mail_error, e.title AS event,
+      (SELECT string_agg(t.name || ' × ' || i.qty, ', ') FROM order_items i JOIN ticket_types t ON t.id = i.ticket_type_id WHERE i.order_id = o.id) AS items,
+      (SELECT COUNT(*) FROM tickets k WHERE k.order_id = o.id AND k.checked_in_at IS NOT NULL)::int AS checked_in
+    FROM orders o JOIN events e ON e.id = o.event_id
+    WHERE ($1::int IS NULL OR o.event_id = $1) AND ($3::text IS NULL OR o.status = $3)
+      AND ($2::text IS NULL OR o.name ILIKE $2 OR o.email ILIKE $2 OR o.phone ILIKE $2 OR o.code ILIKE $2)
+    ORDER BY o.created_at DESC LIMIT 500`, [eventId, q, status]);
+  res.json({ orders: r.rows });
+}));
+admin.post('/api/admin/orders/:id/resend', wrap(async (req, res) => {
+  const o = (await pool.query("SELECT status FROM orders WHERE id = $1", [req.params.id])).rows[0];
+  if (!o || o.status !== 'paid') return bad(res, 'Надіслати можна лише оплачене замовлення');
+  await deliver(String(req.params.id));
+  const r = (await pool.query('SELECT mail_error FROM orders WHERE id = $1', [req.params.id])).rows[0];
+  if (r.mail_error) return bad(res, 'Лист не пішов: ' + r.mail_error, 502);
+  res.json({ ok: true });
+}));
+admin.post('/api/admin/orders/:id/refund', requireRole('owner'), wrap(async (req, res) => {
+  const r = await refund(String(req.params.id));
+  if (!r.ok) return bad(res, r.error!, 409);
+  res.json({ ok: true });
+}));
+
+// ── Stats by source ────────────────────────────────────────────────────────────
+const statsQuery = async (eventId: number) => {
+  const sources = (await pool.query(`
+    WITH c AS (SELECT l.slug, COUNT(*)::int AS clicks FROM clicks k JOIN links l ON l.id = k.link_id WHERE l.event_id = $1 GROUP BY l.slug),
+         o AS (SELECT COALESCE(source_last, '') AS slug, COUNT(*)::int AS orders,
+                      COUNT(*) FILTER (WHERE status IN ('paid', 'refunded'))::int AS paid_orders,
+                      COALESCE(SUM(total_uah) FILTER (WHERE status = 'paid'), 0)::int AS revenue,
+                      COUNT(*) FILTER (WHERE status = 'paid')::int AS paid
+                 FROM orders WHERE event_id = $1 GROUP BY 1),
+         f AS (SELECT COALESCE(source_first, '') AS slug, COUNT(*) FILTER (WHERE status = 'paid')::int AS first_paid FROM orders WHERE event_id = $1 GROUP BY 1)
+    SELECT COALESCE(c.slug, o.slug, f.slug) AS slug, l.name, COALESCE(c.clicks, 0) AS clicks, COALESCE(o.orders, 0) AS orders,
+           COALESCE(o.paid, 0) AS paid, COALESCE(o.revenue, 0) AS revenue, COALESCE(f.first_paid, 0) AS first_paid
+      FROM c FULL JOIN o ON o.slug = c.slug FULL JOIN f ON f.slug = COALESCE(c.slug, o.slug)
+      LEFT JOIN links l ON l.slug = COALESCE(c.slug, o.slug, f.slug)
+     ORDER BY revenue DESC, clicks DESC`, [eventId])).rows;
+  const days = (await pool.query(`SELECT to_char(o.paid_at AT TIME ZONE 'Europe/Kyiv', 'YYYY-MM-DD') AS day, COUNT(DISTINCT o.id)::int AS orders,
+      COUNT(k.id)::int AS entries
+    FROM orders o LEFT JOIN tickets k ON k.order_id = o.id AND NOT k.void
+    WHERE o.event_id = $1 AND o.status = 'paid' GROUP BY 1 ORDER BY 1`, [eventId])).rows;
+  const types = (await pool.query(`SELECT t.name, t.kind, t.total, t.people, COALESCE(SUM(i.qty) FILTER (WHERE o.status = 'paid'), 0)::int AS sold,
+      COALESCE(SUM(i.qty * i.unit_price_uah) FILTER (WHERE o.status = 'paid'), 0)::int AS revenue
+    FROM ticket_types t LEFT JOIN order_items i ON i.ticket_type_id = t.id LEFT JOIN orders o ON o.id = i.order_id
+    WHERE t.event_id = $1 GROUP BY t.id ORDER BY t.kind DESC, t.sort, t.id`, [eventId])).rows;
+  const clicksByDay = (await pool.query(`SELECT to_char(k.created_at AT TIME ZONE 'Europe/Kyiv', 'YYYY-MM-DD') AS day, COUNT(*)::int AS clicks
+    FROM clicks k JOIN links l ON l.id = k.link_id WHERE l.event_id = $1 GROUP BY 1 ORDER BY 1`, [eventId])).rows;
+  const heard = (await pool.query(`SELECT heard, COUNT(*)::int AS n FROM orders WHERE event_id = $1 AND status = 'paid' AND heard IS NOT NULL GROUP BY 1 ORDER BY 2 DESC`, [eventId])).rows;
+  const browsers = (await pool.query(`SELECT browser, COUNT(*)::int AS orders, COUNT(*) FILTER (WHERE status = 'paid')::int AS paid FROM orders WHERE event_id = $1 GROUP BY 1 ORDER BY 2 DESC`, [eventId])).rows;
+  const totals = (await pool.query(`SELECT COUNT(*) FILTER (WHERE status = 'paid')::int AS paid, COALESCE(SUM(total_uah) FILTER (WHERE status = 'paid'), 0)::int AS revenue,
+      (SELECT COUNT(*) FROM tickets k WHERE k.event_id = $1 AND NOT k.void)::int AS entries,
+      (SELECT COUNT(*) FROM tickets k WHERE k.event_id = $1 AND k.checked_in_at IS NOT NULL)::int AS inside
+    FROM orders WHERE event_id = $1`, [eventId])).rows[0];
+  return { sources, days, clicksByDay, types, heard, browsers, totals };
+};
+admin.get('/api/admin/events/:id/stats', wrap(async (req, res) => { res.json(await statsQuery(Number(req.params.id))); }));
+
+// Quote every cell and defuse spreadsheet formulas (=, +, -, @, tab, CR at the start).
+const csvCell = (v: unknown) => { const s = v === null || v === undefined ? '' : v instanceof Date ? v.toISOString() : String(v); return `"${s.replace(/^([=+\-@\t\r])/, "'$1").replace(/"/g, '""')}"`; };
+admin.get('/api/admin/events/:id/orders.csv', wrap(async (req, res) => {
+  const r = await pool.query(`SELECT o.code, o.status, o.created_at, o.paid_at, o.name, o.email, o.phone, o.total_uah, o.source_last, o.source_first, o.heard, o.browser, o.device,
+      (SELECT string_agg(t.name || ' x ' || i.qty, ', ') FROM order_items i JOIN ticket_types t ON t.id = i.ticket_type_id WHERE i.order_id = o.id) AS items
+    FROM orders o WHERE o.event_id = $1 ORDER BY o.created_at`, [Number(req.params.id)]);
+  const cols = ['code', 'status', 'created_at', 'paid_at', 'name', 'email', 'phone', 'total_uah', 'items', 'source_last', 'source_first', 'heard', 'browser', 'device'];
+  res.type('text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="orders.csv"')
+    .send('﻿' + [cols.join(','), ...r.rows.map((row) => cols.map((c) => csvCell(row[c])).join(','))].join('\n'));
+}));
+
+// ── Staff (owner only) ─────────────────────────────────────────────────────────
+admin.get('/api/admin/users', requireRole('owner'), wrap(async (_req, res) => {
+  res.json({ users: (await pool.query('SELECT id, email, role, created_at FROM users ORDER BY id')).rows });
+}));
+admin.post('/api/admin/users', requireRole('owner'), wrap(async (req, res) => {
+  const p = z.object({ email: z.string().email(), password: z.string().min(10).max(200), role: z.enum(['admin', 'scanner']) }).safeParse(req.body);
+  if (!p.success) return bad(res, 'Пошта й пароль від 10 символів');
+  try {
+    await pool.query('INSERT INTO users (email, password_hash, role) VALUES (lower($1), $2, $3)', [p.data.email, await hash(p.data.password), p.data.role]);
+    res.status(201).json({ ok: true });
+  } catch (e) {
+    if ((e as { code?: string }).code === '23505') return bad(res, 'Такий користувач уже є', 409);
+    throw e;
+  }
+}));
+admin.delete('/api/admin/users/:id', requireRole('owner'), wrap(async (req, res) => {
+  if (Number(req.params.id) === req.staff!.id) return bad(res, 'Себе видалити не можна');
+  await pool.query("DELETE FROM users WHERE id = $1 AND role <> 'owner'", [Number(req.params.id)]);
+  res.status(204).end();
+}));
+
+router.use(admin);
+export default router;

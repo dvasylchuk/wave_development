@@ -1,0 +1,48 @@
+# Render Blueprint: one web service. The database is the existing laso-db instance (Wave keeps its own
+# database `wave` inside it, created on first start). Secrets are entered in the Render dashboard, never here.
+services:
+  - type: web
+    name: wave
+    runtime: node
+    region: frankfurt
+    plan: starter
+    branch: main
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false          # Internal Database URL of laso-db (Render → laso-db → Connect → Internal)
+      - key: WAVE_DB_NAME
+        value: wave
+      - key: PUBLIC_URL
+        sync: false          # https://wavetickets.store (or the onrender.com address until the domain is connected)
+      - key: JWT_SECRET
+        generateValue: true
+      - key: OWNER_EMAIL
+        sync: false
+      - key: OWNER_PASSWORD
+        sync: false          # used once to create the owner account; change it later
+      - key: MONOBANK_TOKEN
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        value: "Next Wave Party <tickets@wavetickets.store>"
+      - key: ALERT_TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: ALERT_TELEGRAM_CHAT_ID
+        sync: false
+      - key: SELLER_NAME
+        sync: false          # ФОП Прізвище Ім'я По батькові
+      - key: SELLER_TAX_ID
+        sync: false
+      - key: SELLER_ADDRESS
+        sync: false
+      - key: CONTACT_EMAIL
+        value: hello@wavetickets.store

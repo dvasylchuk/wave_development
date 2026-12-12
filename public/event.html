@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Next Wave Party · квитки</title>
+<meta name="description" content="Квитки на вечірки Next Wave Party">
+<meta property="og:title" content="Next Wave Party · квитки">
+<meta property="og:image" content="/img/poster.webp">
+<meta name="theme-color" content="#061316">
+<link rel="icon" href="/img/logo.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+<section id="loading" class="view wrap"><p class="muted">Завантаження…</p></section>
+
+<section id="event" class="view wrap" hidden>
+  <div class="ev">
+    <div class="poster"><img id="poster" alt="Постер вечірки"></div>
+    <div>
+      <p class="muted mono small" style="margin:0 0 6px" id="brand"></p>
+      <h1 style="font-size:clamp(30px,5vw,46px)" id="title"></h1>
+      <dl class="facts mono">
+        <dt>Коли</dt><dd id="when"></dd>
+        <dt>Де</dt><dd><span id="venue"></span>, <span id="address"></span></dd>
+      </dl>
+      <p id="desc" style="margin:16px 0 0;white-space:pre-line"></p>
+      <p id="notes" class="muted small" style="margin:8px 0 0;white-space:pre-line"></p>
+
+      <h2 style="font-size:20px;margin:28px 0 10px">Квитки</h2>
+      <div id="tiers" role="radiogroup" aria-label="Тип квитка" style="display:grid;gap:10px"></div>
+      <div class="waves" id="ladder" aria-label="Хвилі цін"></div>
+      <p id="soldout" class="panel" hidden>Квитків зараз немає. Слідкуй за анонсами в Telegram.</p>
+
+      <div class="panel" id="qtybox" style="margin-top:16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <div><div style="font-weight:600">Кількість</div><div class="muted small" id="qtyhint">квитків у замовленні</div></div>
+        <div class="qty"><button type="button" id="minus" aria-label="Менше">−</button><output id="qty" aria-live="polite">1</output><button type="button" id="plus" aria-label="Більше">+</button></div>
+      </div>
+
+      <p style="margin:22px 0 0"><a id="maplink" target="_blank" rel="noopener">Відкрити на мапі</a></p>
+    </div>
+  </div>
+</section>
+
+<section id="checkout" class="view wrap" hidden>
+  <p style="margin:0 0 10px"><button type="button" class="btn ghost small" id="back">Назад</button></p>
+  <h1 style="font-size:clamp(28px,4vw,40px);margin-bottom:20px">Оформлення</h1>
+  <div class="two">
+    <form id="form" class="f" novalidate>
+      <label>Ім'я та прізвище<input id="name" type="text" autocomplete="name" required maxlength="80"></label>
+      <label>Пошта (сюди прийде квиток)<input id="email" type="email" autocomplete="email" inputmode="email" required maxlength="120"></label>
+      <label>Телефон<input id="phone" type="tel" autocomplete="tel" inputmode="tel" required placeholder="+380" maxlength="20"></label>
+      <div><div class="muted small" style="margin-bottom:8px">Звідки дізнався про вечірку? Необов'язково</div><div class="chips" id="heard"></div></div>
+      <label class="check"><input id="agree" type="checkbox"> <span>Погоджуюсь з <a href="/legal/offer" target="_blank">офертою</a>, <a href="/legal/refunds" target="_blank">правилами повернення</a> й <a href="/legal/privacy" target="_blank">обробкою даних</a></span></label>
+      <p id="formerr" class="err" role="alert" hidden></p>
+      <button class="btn wide" type="submit" id="pay">Оплатити</button>
+      <p class="muted small" style="margin:0">Оплата на сторінці monobank: Apple Pay, Google Pay або карткою. Місця тримаємо 15 хвилин.</p>
+    </form>
+    <aside class="panel"><h3 style="font-size:16px;margin-bottom:8px">Замовлення</h3><div id="summary"></div></aside>
+  </div>
+</section>
+
+<section id="missing" class="view wrap" hidden><h1 style="font-size:32px">Подію не знайдено</h1><p class="muted">Перевір посилання або відкрий <a href="https://t.me/nextwave_party">@nextwave_party</a>.</p></section>
+</main>
+
+<div class="buybar" id="buybar" hidden><div class="wrap">
+  <div><div class="sum" id="bbsum"></div><div class="muted small" id="bbdesc"></div></div>
+  <button class="btn" type="button" id="buy">Купити квиток</button>
+</div></div>
+
+<footer class="foot wrap" id="foot" hidden>
+  <a href="/legal/offer">Оферта</a> · <a href="/legal/refunds">Повернення</a> · <a href="/legal/privacy">Конфіденційність</a> · <a href="/legal/contacts">Контакти</a>
+  <div id="seller" style="margin-top:6px"></div>
+</footer>
+<script src="/track.js"></script>
+<script src="/event.js"></script>
+</body>
+</html>
