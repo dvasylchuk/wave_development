@@ -73,7 +73,7 @@ th{color:var(--mute);font-weight:500}td.n,th.n{text-align:right;font-variant-num
 .mapbox .mapimg{margin-top:0}
 .mapzoom{position:absolute;left:12px;bottom:12px;min-height:40px;padding:0 14px;border-radius:12px;border:1px solid var(--glow);background:rgba(6,19,22,.88);color:var(--ink);font:600 14px Inter,sans-serif;cursor:pointer}
 .mapzoom:hover{background:#0B2327}.mapzoom:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.livemap{height:min(62vh,420px);border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#0b1d21}
+.livemap{position:relative;z-index:0;isolation:isolate;height:min(62vh,420px);border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#0b1d21}
 .livemap .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(1.05) saturate(.6)}
 .livemap .leaflet-bar a,.livemap .leaflet-bar a.leaflet-disabled{background:#0B2327;color:var(--ink);border-color:var(--line)}.livemap .leaflet-bar a:hover{background:#10303a}.livemap .leaflet-bar a.leaflet-disabled{color:var(--mute);opacity:.6}.livemap .leaflet-bar{border:1px solid var(--line)}
 .livemap .leaflet-control-attribution{background:rgba(6,19,22,.8);color:var(--mute)}.livemap .leaflet-control-attribution a{color:var(--mute)}
