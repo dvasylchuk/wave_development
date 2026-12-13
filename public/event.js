@@ -2,8 +2,7 @@
   var $ = function (s) { return document.querySelector(s); };
   var uah = function (n) { return n.toLocaleString('uk-UA') + ' ₴'; };
   var slug = location.pathname.split('/')[2] || '';
-  var data = null, st = { typeId: null, qty: 1, heard: null };
-  var HEARD = ['Instagram', 'Telegram', 'Лист студради', 'Від друзів', 'Slack', 'Постер'];
+  var data = null, st = { typeId: null, qty: 1 };
 
   var show = function (id) { ['loading', 'event', 'checkout', 'missing'].forEach(function (x) { $('#' + x).hidden = x !== id; }); $('#buybar').hidden = id !== 'event' || !current(); document.body.classList.toggle('hasbar', !$('#buybar').hidden); $('#foot').hidden = id === 'loading'; window.scrollTo(0, 0); };
   var items = function () { var o = data.offer; return (o.wave ? [o.wave] : []).concat(o.extras); };
@@ -60,8 +59,6 @@
     row('Входів', String(c.people * st.qty));
     row('Разом', uah(c.price * st.qty), true);
     $('#pay').textContent = 'Оплатити ' + uah(c.price * st.qty);
-    var h = $('#heard'); h.textContent = '';
-    HEARD.forEach(function (x) { var b = el('button', { type: 'button', class: 'chip' + (st.heard === x ? ' on' : ''), 'aria-pressed': String(st.heard === x) }, x); b.onclick = function () { st.heard = st.heard === x ? null : x; renderCheckout(); }; h.appendChild(b); });
   }
 
   $('#minus').onclick = function () { st.qty = Math.max(1, st.qty - 1); renderEvent(); };
@@ -86,7 +83,7 @@
     var btn = $('#pay'); btn.disabled = true; btn.textContent = 'Переходимо до оплати…';
     try { localStorage.setItem('wv_contact', JSON.stringify({ name: name, email: email, phone: phone })); } catch (e) { /* ignore */ }
     fetch('/api/orders', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
-      body: JSON.stringify({ eventSlug: slug, typeId: c.id, qty: st.qty, name: name, email: email, phone: phone, heard: st.heard || undefined, agree: true,
+      body: JSON.stringify({ eventSlug: slug, typeId: c.id, qty: st.qty, name: name, email: email, phone: phone, agree: true,
         source: window.waveSource && window.waveSource(), visitor: window.waveVisitor && window.waveVisitor() }) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (x) {

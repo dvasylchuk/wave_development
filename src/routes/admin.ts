@@ -3,6 +3,8 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { pool, tx } from '../db';
 import { clearSession, hash, login, requireRole, setSession, type StaffRequest } from '../lib/auth';
+import { config } from '../config';
+import { pickSlug, shareUrl } from '../domain/links';
 import { deliver, offerFor, refund } from '../services/orders';
 
 const router = Router();
@@ -134,18 +136,48 @@ admin.put('/api/admin/events/:id/types', wrap(async (req, res) => {
 }));
 
 // ── Tracking links ─────────────────────────────────────────────────────────────
+const campaignFor = async (eventId: number | null): Promise<string | null> => eventId === null ? null
+  : (await pool.query<{ slug: string }>('SELECT slug FROM events WHERE id = $1', [eventId])).rows[0]?.slug ?? null;
+const slugTaken = async (): Promise<(s: string) => boolean> => {
+  const all = new Set((await pool.query<{ slug: string }>('SELECT slug FROM links')).rows.map((r) => r.slug));
+  return (s) => all.has(s);
+};
+// utm_content is the address without the channel prefix, so two creatives never share it.
+const contentOf = (slug: string) => slug.slice(3);
+const Creative = z.object({ channel: z.enum(['instagram', 'tiktok', 'telegram']), name: z.string().trim().min(2).max(100), eventId: z.number().int().nullable() });
+
 admin.get('/api/admin/links', wrap(async (_req, res) => {
-  const r = await pool.query(`SELECT l.id, l.slug, l.name, l.created_at, e.slug AS event_slug, e.title AS event_title,
+  const r = await pool.query(`SELECT l.id, l.slug, l.name, l.channel, l.utm_content, l.created_at, e.slug AS event_slug, e.title AS event_title,
       (SELECT COUNT(*) FROM clicks c WHERE c.link_id = l.id)::int AS clicks
     FROM links l LEFT JOIN events e ON e.id = l.event_id ORDER BY l.created_at DESC`);
-  res.json({ links: r.rows });
+  res.json({ links: r.rows.map((l) => ({ ...l, url: shareUrl(config.PUBLIC_URL, l, l.event_slug) })) });
+}));
+// What the creative form will produce, shown while the admin types.
+admin.get('/api/admin/links/preview', wrap(async (req, res) => {
+  const p = Creative.safeParse({ channel: req.query.channel, name: req.query.name, eventId: Number(req.query.event) || null });
+  if (!p.success) { res.json({ url: null }); return; }
+  const slug = pickSlug(p.data.channel, p.data.name, await slugTaken());
+  if (!slug) { res.json({ url: null }); return; }
+  res.json({ slug, url: shareUrl(config.PUBLIC_URL, { slug, channel: p.data.channel, utm_content: contentOf(slug) }, await campaignFor(p.data.eventId)) });
 }));
 admin.post('/api/admin/links', wrap(async (req, res) => {
-  const p = z.object({ slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{1,40}$/), name: z.string().trim().min(1).max(100), eventId: z.number().int().nullable() }).safeParse(req.body);
-  if (!p.success) return bad(res, 'Адреса: лише латиниця, цифри й дефіс, до 40 символів');
+  const insert = async (slug: string, name: string, eventId: number | null, channel: string | null, utmContent: string | null) => {
+    const r = await pool.query('INSERT INTO links (slug, name, event_id, channel, utm_content) VALUES ($1, $2, $3, $4, $5) RETURNING id', [slug, name, eventId, channel, utmContent]);
+    return { id: r.rows[0].id, slug, url: shareUrl(config.PUBLIC_URL, { slug, channel, utm_content: utmContent }, await campaignFor(eventId)) };
+  };
   try {
-    const r = await pool.query('INSERT INTO links (slug, name, event_id) VALUES ($1, $2, $3) RETURNING id', [p.data.slug, p.data.name, p.data.eventId]);
-    res.status(201).json({ id: r.rows[0].id });
+    if (req.body?.channel !== undefined) {
+      // Social creative: the address and UTM tags come from the creative's description.
+      const p = Creative.safeParse(req.body);
+      if (!p.success) return bad(res, 'Вибери канал і опиши креатив, від 2 до 100 символів');
+      const slug = pickSlug(p.data.channel, p.data.name, await slugTaken());
+      if (!slug) return bad(res, 'Назва має містити літери або цифри');
+      res.status(201).json(await insert(slug, p.data.name, p.data.eventId, p.data.channel, contentOf(slug)));
+      return;
+    }
+    const p = z.object({ slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{1,40}$/), name: z.string().trim().min(1).max(100), eventId: z.number().int().nullable() }).safeParse(req.body);
+    if (!p.success) return bad(res, 'Адреса: лише латиниця, цифри й дефіс, до 40 символів');
+    res.status(201).json(await insert(p.data.slug, p.data.name, p.data.eventId, null, null));
   } catch (e) {
     if ((e as { code?: string }).code === '23505') return bad(res, 'Таке посилання вже є', 409);
     throw e;
@@ -191,7 +223,7 @@ const statsQuery = async (eventId: number) => {
                       COUNT(*) FILTER (WHERE status = 'paid')::int AS paid
                  FROM orders WHERE event_id = $1 GROUP BY 1),
          f AS (SELECT COALESCE(source_first, '') AS slug, COUNT(*) FILTER (WHERE status = 'paid')::int AS first_paid FROM orders WHERE event_id = $1 GROUP BY 1)
-    SELECT COALESCE(c.slug, o.slug, f.slug) AS slug, l.name, COALESCE(c.clicks, 0) AS clicks, COALESCE(o.orders, 0) AS orders,
+    SELECT COALESCE(c.slug, o.slug, f.slug) AS slug, l.name, l.channel, COALESCE(c.clicks, 0) AS clicks, COALESCE(o.orders, 0) AS orders,
            COALESCE(o.paid, 0) AS paid, COALESCE(o.revenue, 0) AS revenue, COALESCE(f.first_paid, 0) AS first_paid
       FROM c FULL JOIN o ON o.slug = c.slug FULL JOIN f ON f.slug = COALESCE(c.slug, o.slug)
       LEFT JOIN links l ON l.slug = COALESCE(c.slug, o.slug, f.slug)

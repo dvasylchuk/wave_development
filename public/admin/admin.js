@@ -64,14 +64,20 @@
         ['Середній чек', tt.paid ? uah(Math.round(tt.revenue / tt.paid)) : '—'], ['Пройшли на вході', tt.inside]]
         .map(function (k) { return '<div class="panel kpi"><span class="muted small">' + k[0] + '</span><b>' + esc(k[1]) + '</b></div>'; }).join('');
       $('#src').innerHTML = s.sources.map(function (r) {
-        var name = r.slug ? (r.name ? esc(r.name) + '<div class="mono small muted">/go/' + esc(r.slug) + '</div>' : '<span class="mono">' + esc(r.slug) + '</span>') : '<span class="muted">Без посилання (напряму)</span>';
+        var name = r.slug ? '<span class="badge ch-' + esc(r.channel || 'other') + '">' + chLabel(r.channel) + '</span> ' + (r.name ? esc(r.name) : '') + '<div class="mono small muted">/go/' + esc(r.slug) + '</div>' : '<span class="muted">Без посилання (напряму)</span>';
         return '<tr><td>' + name + '</td><td class="n">' + r.clicks + '</td><td class="n">' + r.orders + '</td><td class="n">' + r.paid + '</td><td class="n">' + (r.clicks ? (r.paid / r.clicks * 100).toFixed(1) + '%' : '—') +
           '</td><td class="n">' + uah(r.revenue) + '</td><td class="n">' + (r.paid ? uah(Math.round(r.revenue / r.paid)) : '—') + '</td><td class="n">' + r.first_paid + '</td></tr>';
       }).join('') || '<tr><td colspan="8" class="muted">Ще немає ні кліків, ні замовлень.</td></tr>';
+      var byCh = {};
+      s.sources.forEach(function (r) { var k = r.slug ? (r.channel || 'other') : 'direct'; var c = byCh[k] || (byCh[k] = { clicks: 0, paid: 0, revenue: 0 }); c.clicks += r.clicks; c.paid += r.paid; c.revenue += r.revenue; });
+      var chRows = ['instagram', 'tiktok', 'telegram', 'other', 'direct'].filter(function (k) { return byCh[k]; }).map(function (k) {
+        var c = byCh[k];
+        return '<tr><td>' + (k === 'direct' ? 'Напряму' : chLabel(k)) + '</td><td class="n">' + c.clicks + '</td><td class="n">' + c.paid + '</td><td class="n">' + uah(c.revenue) + '</td></tr>';
+      }).join('');
+      $('#channels').innerHTML = chRows ? '<table class="mini"><thead><tr><th></th><th class="n">Кліки</th><th class="n">Оплати</th><th class="n">Виручка</th></tr></thead><tbody>' + chRows + '</tbody></table>' : '<span class="muted small">Даних ще немає</span>';
       var max = Math.max.apply(null, s.days.map(function (d) { return d.entries; }).concat([1]));
       $('#days').innerHTML = s.days.map(function (d) { return '<div title="' + d.orders + ' оплат"><b class="mono">' + d.entries + '</b><i style="height:' + Math.max(4, d.entries / max * 90) + 'px"></i><span class="muted">' + d.day.slice(8) + '.' + d.day.slice(5, 7) + '</span></div>'; }).join('') || '<span class="muted small">Оплат ще немає</span>';
       $('#wavestat').innerHTML = s.types.map(function (t) { return '<div class="line"><span>' + esc(t.name) + (t.people > 1 ? ' (×' + t.people + ')' : '') + '</span><span class="mono" style="white-space:nowrap">' + t.sold + ' / ' + t.total + ' · ' + uah(t.revenue) + '</span></div>'; }).join('');
-      $('#heard').innerHTML = s.heard.map(function (h) { return '<div class="line"><span>' + esc(h.heard) + '</span><b>' + h.n + '</b></div>'; }).join('') || '<span class="muted small">Ніхто не вказав</span>';
       $('#browsers').innerHTML = s.browsers.map(function (b) { return '<div class="line"><span>' + esc(b.browser || '—') + '</span><span>' + b.paid + ' з ' + b.orders + '</span></div>'; }).join('') || '<span class="muted small">—</span>';
       $('#csv').href = '/api/admin/events/' + evId + '/orders.csv';
     }).catch(function () { /* shown via login */ });
@@ -103,20 +109,61 @@
   });
 
   // ── Посилання ──
-  function loadLinks() {
-    api('/api/admin/links').then(function (j) {
-      $('#links').innerHTML = j.links.filter(function (l) { return !evId || !l.event_slug || events.some(function (e) { return e.id === evId && e.slug === l.event_slug; }); }).map(function (l) {
-        var url = location.origin + '/go/' + l.slug;
-        return '<tr><td>' + esc(l.name) + '</td><td class="mono small">' + esc(url) + '</td><td class="small">' + esc(l.event_title || 'поточна подія') + '</td><td class="n">' + l.clicks + '</td><td><button class="link" data-copy="' + esc(url) + '">Копіювати</button></td></tr>';
-      }).join('') || '<tr><td colspan="5" class="muted">Посилань ще немає</td></tr>';
-    });
+  var CH = { instagram: 'Instagram', tiktok: 'TikTok', telegram: 'Telegram' };
+  var chLabel = function (c) { return CH[c] || 'Інше'; };
+  var copyBtn = function (url) { return '<button class="link" data-copy="' + esc(url) + '">Копіювати</button>'; };
+  var allLinks = [];
+  function drawLinks() {
+    var f = $('#lch').value;
+    $('#links').innerHTML = allLinks.filter(function (l) {
+      if (evId && l.event_slug && !events.some(function (e) { return e.id === evId && e.slug === l.event_slug; })) return false;
+      return !f || (f === 'other' ? !l.channel : l.channel === f);
+    }).map(function (l) {
+      return '<tr><td><span class="badge ch-' + esc(l.channel || 'other') + '">' + chLabel(l.channel) + '</span></td><td>' + esc(l.name) + '<div class="small muted">' + esc(l.event_title || 'поточна подія') +
+        '</div><div class="mono small url-in">' + esc(l.url) + '</div></td><td class="mono small url">' + esc(l.url) + '</td><td class="n">' + l.clicks + '</td><td>' + copyBtn(l.url) + '</td></tr>';
+    }).join('') || '<tr><td colspan="5" class="muted">Посилань ще немає</td></tr>';
   }
-  $('#links').addEventListener('click', function (e) { var b = e.target.closest('[data-copy]'); if (!b) return; (navigator.clipboard ? navigator.clipboard.writeText(b.dataset.copy) : Promise.reject()).then(function () { b.textContent = 'Скопійовано'; }).catch(function () { b.textContent = b.dataset.copy; }); });
+  function loadLinks() { api('/api/admin/links').then(function (j) { allLinks = j.links; drawLinks(); }); }
+  $('#lch').addEventListener('change', drawLinks);
+  var copyHandler = function (e) { var b = e.target.closest('[data-copy]'); if (!b) return; (navigator.clipboard ? navigator.clipboard.writeText(b.dataset.copy) : Promise.reject()).then(function () { b.textContent = 'Скопійовано'; }).catch(function () { b.textContent = b.dataset.copy; }); };
+  $('#links').addEventListener('click', copyHandler);
+  $('#cmsg').addEventListener('click', copyHandler);
+
+  var channel = 'instagram', prevTimer = null, prevSeq = 0;
+  function preview() {
+    clearTimeout(prevTimer);
+    var name = $('#cname').value.trim();
+    if (name.length < 2) { $('#cprev').hidden = true; return; }
+    prevTimer = setTimeout(function () {
+      var seq = ++prevSeq;
+      var q = new URLSearchParams({ channel: channel, name: name }); if (evId) q.set('event', evId);
+      api('/api/admin/links/preview?' + q).then(function (j) {
+        if (seq !== prevSeq) return;
+        $('#cprev').hidden = !j.url; $('#curl').textContent = j.url || '';
+      }).catch(function () { /* preview is optional */ });
+    }, 250);
+  }
+  $('#cch').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-ch]'); if (!b) return;
+    channel = b.dataset.ch;
+    $('#cch').querySelectorAll('button').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+    preview();
+  });
+  $('#cname').addEventListener('input', preview);
+  $('#cform').addEventListener('submit', function (e) {
+    e.preventDefault();
+    api('/api/admin/links', { method: 'POST', body: { channel: channel, name: $('#cname').value.trim(), eventId: evId } })
+      .then(function (j) {
+        $('#cmsg').innerHTML = '<span class="ok">Готово.</span> <span class="mono">' + esc(j.url) + '</span> ' + copyBtn(j.url);
+        $('#cname').value = ''; $('#cprev').hidden = true; loadLinks();
+      })
+      .catch(function (er) { msg('#cmsg', er.message); });
+  });
   $('#lform').addEventListener('submit', function (e) {
     e.preventDefault();
     var slug = $('#lslug').value.trim().toLowerCase();
     api('/api/admin/links', { method: 'POST', body: { slug: slug, name: $('#lname').value.trim(), eventId: evId } })
-      .then(function () { msg('#lmsg', 'Готово: ' + location.origin + '/go/' + slug, true); $('#lslug').value = ''; $('#lname').value = ''; loadLinks(); })
+      .then(function (j) { msg('#lmsg', 'Готово: ' + j.url, true); $('#lslug').value = ''; $('#lname').value = ''; loadLinks(); })
       .catch(function (er) { msg('#lmsg', er.message); });
   });
 
