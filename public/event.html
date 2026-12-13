@@ -58,6 +58,11 @@
       <label>Ім'я та прізвище<input id="name" type="text" autocomplete="name" required maxlength="80"></label>
       <label>Пошта (сюди прийде квиток)<input id="email" type="email" autocomplete="email" inputmode="email" required maxlength="120"></label>
       <label>Телефон<input id="phone" type="tel" autocomplete="tel" inputmode="tel" required placeholder="+380" maxlength="20"></label>
+      <details class="promo" id="promobox">
+        <summary>Є промокод?</summary>
+        <div class="promorow"><input id="promo" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="30" placeholder="Введи промокод" aria-label="Промокод"><button type="button" class="btn ghost small" id="promoapply">Застосувати</button></div>
+        <p id="promomsg" class="small" role="status" hidden></p>
+      </details>
       <label class="check"><input id="agree" type="checkbox"> <span>Погоджуюсь з <a href="/legal/offer" target="_blank">офертою</a>, <a href="/legal/refunds" target="_blank">правилами повернення</a> й <a href="/legal/privacy" target="_blank">обробкою даних</a></span></label>
       <p id="formerr" class="err" role="alert" hidden></p>
       <button class="btn wide" type="submit" id="pay">Оплатити</button>
