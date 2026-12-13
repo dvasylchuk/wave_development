@@ -70,7 +70,7 @@
       }).join('') || '<tr><td colspan="8" class="muted">Ще немає ні кліків, ні замовлень.</td></tr>';
       var max = Math.max.apply(null, s.days.map(function (d) { return d.entries; }).concat([1]));
       $('#days').innerHTML = s.days.map(function (d) { return '<div title="' + d.orders + ' оплат"><b class="mono">' + d.entries + '</b><i style="height:' + Math.max(4, d.entries / max * 90) + 'px"></i><span class="muted">' + d.day.slice(8) + '.' + d.day.slice(5, 7) + '</span></div>'; }).join('') || '<span class="muted small">Оплат ще немає</span>';
-      $('#wavestat').innerHTML = s.types.map(function (t) { return '<div class="line"><span>' + esc(t.name) + (t.people > 1 ? ' (×' + t.people + ')' : '') + '</span><span class="mono">' + t.sold + ' / ' + t.total + ' · ' + uah(t.revenue) + '</span></div>'; }).join('');
+      $('#wavestat').innerHTML = s.types.map(function (t) { return '<div class="line"><span>' + esc(t.name) + (t.people > 1 ? ' (×' + t.people + ')' : '') + '</span><span class="mono" style="white-space:nowrap">' + t.sold + ' / ' + t.total + ' · ' + uah(t.revenue) + '</span></div>'; }).join('');
       $('#heard').innerHTML = s.heard.map(function (h) { return '<div class="line"><span>' + esc(h.heard) + '</span><b>' + h.n + '</b></div>'; }).join('') || '<span class="muted small">Ніхто не вказав</span>';
       $('#browsers').innerHTML = s.browsers.map(function (b) { return '<div class="line"><span>' + esc(b.browser || '—') + '</span><span>' + b.paid + ' з ' + b.orders + '</span></div>'; }).join('') || '<span class="muted small">—</span>';
       $('#csv').href = '/api/admin/events/' + evId + '/orders.csv';
@@ -156,9 +156,9 @@
         '<label>Всього<input data-k="total" type="number" min="0" value="' + (t.total || 0) + '"></label>' +
         '<label>Людей на квиток<input data-k="people" type="number" min="1" max="10" value="' + (t.people || 1) + '"></label>' +
         '<label>Ціна<select data-k="price_mode">' + Object.keys(MODES).filter(function (m) { return t.kind === 'extra' || m !== 'wave_multiple'; }).map(function (m) { return '<option value="' + m + '"' + (t.price_mode === m ? ' selected' : '') + '>' + MODES[m] + '</option>'; }).join('') + '</select></label>' +
-        '<label>Ціна, грн<input data-k="price_uah" type="number" min="0" value="' + (t.price_uah || 0) + '"></label>' +
-        '<label title="2026-12-14=701, 2026-12-16=801">Ціни за датами<input data-k="plan" value="' + esc(plan) + '" placeholder="2026-12-14=701"></label>' +
-        '<label>× і + N<input data-k="mult" value="' + (t.multiplier || 2) + '+' + (t.plus_uah == null ? 1 : t.plus_uah) + '"></label>' +
+        '<label>' + (t.price_mode === 'plan' ? 'Ціна до першої дати, грн' : 'Ціна, грн') + '<input data-k="price_uah" type="number" min="0" value="' + (t.price_uah || 0) + '"></label>' +
+        '<label' + (t.price_mode === 'plan' ? '' : ' hidden') + ' data-show="plan">Ціни за датами (дата=ціна, через кому)<input data-k="plan" value="' + esc(plan) + '"></label>' +
+        '<label' + (t.price_mode === 'wave_multiple' ? '' : ' hidden') + ' data-show="wave_multiple">× ціна хвилі + N, грн<input data-k="mult" value="' + (t.multiplier || 2) + '+' + (t.plus_uah == null ? 1 : t.plus_uah) + '"></label>' +
         '<label>Опис<input data-k="info" value="' + esc(t.info || '') + '"></label>' +
         '<label class="check"><input data-k="hidden" type="checkbox"' + (t.hidden ? ' checked' : '') + '> сховати</label>' +
         '<span class="small muted">Продано: ' + (t.sold || 0) + (t.sold ? '' : ' · <button type="button" class="link" data-del="' + i + '">видалити</button>') + '</span></div>';
@@ -173,6 +173,13 @@
       var m = v('mult').value.match(/^(\d+)\s*\+\s*(\d+)$/); t.multiplier = m ? Number(m[1]) : 2; t.plus_uah = m ? Number(m[2]) : 1;
     });
   }
+  // Show only the price fields of the chosen pricing mode.
+  $('#types').addEventListener('change', function (e) {
+    if (e.target.dataset.k !== 'price_mode') return;
+    var row = e.target.closest('.type');
+    row.querySelectorAll('[data-show]').forEach(function (l) { l.hidden = l.dataset.show !== e.target.value; });
+    row.querySelector('[data-k="price_uah"]').closest('label').firstChild.textContent = e.target.value === 'plan' ? 'Ціна до першої дати, грн' : 'Ціна, грн';
+  });
   $('#types').addEventListener('click', function (e) { var b = e.target.closest('[data-del]'); if (!b) return; readTypes(); types.splice(Number(b.dataset.del), 1); renderTypes(); });
   $('#addwave').onclick = function () { readTypes(); var n = types.filter(function (t) { return t.kind === 'wave'; }).length; types.push({ kind: 'wave', name: 'Хвиля ' + (n + 1), sort: n + 1, total: 40, people: 1, price_mode: 'fixed', price_uah: 0, price_plan: [] }); renderTypes(); };
   $('#addextra').onclick = function () { readTypes(); types.push({ kind: 'extra', name: 'Квиток на трьох', sort: 90, total: 20, people: 3, price_mode: 'plan', price_uah: 0, price_plan: [], info: 'Вхід для 3 людей' }); renderTypes(); };

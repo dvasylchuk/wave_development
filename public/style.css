@@ -29,8 +29,10 @@ a{color:var(--glow)}
 .tier .note{grid-column:1/-1;font-size:14px;color:var(--mute)}
 .hot{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;background:rgba(156,242,255,.14);color:var(--glow);margin-left:6px;vertical-align:2px}
 .waves{display:flex;gap:6px;margin-top:10px}
-.waves div{flex:1;padding:8px;border-radius:10px;border:1px solid var(--line);font-size:13px;line-height:1.3}
-.waves .now{border-color:var(--glow);color:var(--glow)}.waves .gone{opacity:.45;text-decoration:line-through}
+.waves>div{flex:1;padding:8px;border-radius:10px;border:1px solid var(--line);font-size:13px;line-height:1.3}
+.waves>.now{border-color:var(--glow);color:var(--glow)}.waves>.gone{opacity:.45;text-decoration:line-through}
+/* The fixed buy bar must not cover the footer with the seller details. */
+body.hasbar{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 .qty{display:flex;align-items:center;gap:10px}
 .qty button{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:22px;cursor:pointer}
 .qty output{font-family:Unbounded,sans-serif;font-size:20px;min-width:2ch;text-align:center}
