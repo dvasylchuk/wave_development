@@ -10,7 +10,7 @@ describe('лист з квитками', async () => {
   const order = {
     id: 'o1', code: '7Q2K9F', token: 'tok_abcdefghijklmnopqrstuv', status: 'paid', name: 'Олена Коваль', email: 'o@test.ua', total_uah: 601,
     event: { slug: 'wave-1812', title: 'Wave 18.12', starts_at: new Date('2026-12-18T16:00:00Z'), venue: 'Мала опера', address: 'вул. Дегтярівська, 5, Київ',
-      map_url: null, poster_url: '/img/poster.webp', notes: 'Алкоголь на барі тільки 18+.' },
+      map_url: null, map_image: '/img/venue-mala-opera.jpg', poster_url: '/img/poster.webp', notes: 'Алкоголь на барі тільки 18+.' },
     tickets: ['AAAAAAAAAAAAAA', 'BBBBBBBBBBBBBB', 'CCCCCCCCCCCCCC'].map((code, i) => ({ code, seq: i + 1, of_group: 3, type: 'Квиток на трьох', void: false, checked_in: false })),
   };
 
@@ -25,6 +25,7 @@ describe('лист з квитками', async () => {
     expect(m.text).toContain('18 грудня, 18:00');
     expect(m.html).not.toContain('Алкоголь');
     expect(m.html).not.toContain('ФОП');
+    expect(m.html).toContain('https://wavetickets.store/img/venue-mala-opera.jpg');
     expect(m.text).not.toContain('ФОП');
   });
 

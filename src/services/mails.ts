@@ -8,14 +8,14 @@ export const fmtDate = (d: Date) => new Intl.DateTimeFormat('uk-UA', { timeZone:
 
 export interface OrderView {
   id: string; code: string; token: string; status: string; name: string; email: string; total_uah: number;
-  event: { slug: string; title: string; starts_at: Date; venue: string; address: string; map_url: string | null; poster_url: string | null; notes: string };
+  event: { slug: string; title: string; starts_at: Date; venue: string; address: string; map_url: string | null; map_image: string | null; poster_url: string | null; notes: string };
   tickets: { code: string; seq: number; of_group: number; type: string; void: boolean; checked_in: boolean }[];
 }
 
 export const loadOrderView = async (where: 'id' | 'token', value: string): Promise<OrderView | null> => {
   const r = await pool.query(
     `SELECT o.id, o.code, o.token, o.status, o.name, o.email, o.total_uah,
-            e.slug, e.title, e.starts_at, e.venue, e.address, e.map_url, e.poster_url, e.notes
+            e.slug, e.title, e.starts_at, e.venue, e.address, e.map_url, e.map_image, e.poster_url, e.notes
        FROM orders o JOIN events e ON e.id = o.event_id WHERE o.${where === 'id' ? 'id' : 'token'} = $1`, [value]);
   const o = r.rows[0];
   if (!o) return null;
@@ -24,7 +24,7 @@ export const loadOrderView = async (where: 'id' | 'token', value: string): Promi
        FROM tickets k JOIN ticket_types tt ON tt.id = k.ticket_type_id WHERE k.order_id = $1 ORDER BY k.seq`, [o.id]);
   return {
     id: o.id, code: o.code, token: o.token, status: o.status, name: o.name, email: o.email, total_uah: o.total_uah,
-    event: { slug: o.slug, title: o.title, starts_at: o.starts_at, venue: o.venue, address: o.address, map_url: o.map_url, poster_url: o.poster_url, notes: o.notes ?? '' },
+    event: { slug: o.slug, title: o.title, starts_at: o.starts_at, venue: o.venue, address: o.address, map_url: o.map_url, map_image: o.map_image ?? null, poster_url: o.poster_url, notes: o.notes ?? '' },
     tickets: t.rows,
   };
 };
@@ -98,7 +98,8 @@ export const ticketsMail = (o: OrderView) => {
         <div style="font-size:13px;color:#9DBFC4">Де</div>
         <div style="font-weight:700;font-size:17px;margin-top:2px">${esc(e.venue)}</div>
         <div style="font-size:14px;color:#F1FFFF;margin-top:2px">${esc(e.address)}</div>
-      </td></tr>
+      </td></tr>${e.map_image ? `
+      <tr><td style="padding:0 18px 16px"><a href="${esc(mapUrl(e))}"><img src="${esc(abs(e.map_image))}" width="100%" alt="Мапа: ${esc(e.venue)}" style="display:block;width:100%;max-width:524px;height:auto;border-radius:12px;border:1px solid #1d4048"></a></td></tr>` : ''}
     </table>
   </td></tr>
   <tr><td style="padding-bottom:16px">${btn(url, 'Відкрити квиток', true)}${btn(mapUrl(e), 'Відкрити на мапі')}${btn(calendarUrl(e, url), 'Додати в календар')}</td></tr>
