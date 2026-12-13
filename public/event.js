@@ -2,7 +2,7 @@
   var $ = function (s) { return document.querySelector(s); };
   var uah = function (n) { return n.toLocaleString('uk-UA') + ' ₴'; };
   var slug = location.pathname.split('/')[2] || '';
-  var data = null, st = { typeId: null, qty: 1 }, viewed = false;
+  var data = null, st = { typeId: null, qty: 1, promo: null }, viewed = false;
   var track = function (name, props) { if (window.waveTrack) window.waveTrack(name, slug, props); };
 
   var show = function (id) { ['loading', 'event', 'checkout', 'missing'].forEach(function (x) { $('#' + x).hidden = x !== id; }); $('#buybar').hidden = id !== 'event' || !current(); document.body.classList.toggle('hasbar', !$('#buybar').hidden); $('#foot').hidden = id === 'loading'; window.scrollTo(0, 0); };
@@ -93,13 +93,40 @@
 
   function renderCheckout() {
     var c = current(); if (!c) { show('event'); return; }
+    // A promo was checked for another ticket or quantity: check it again for this order.
+    if (st.promo && (st.promo.typeId !== c.id || st.promo.qty !== st.qty)) { var again = st.promo.code; st.promo = null; applyPromo(again); }
+    var sub = c.price * st.qty, p = st.promo, total = p ? p.total : sub;
     var s = $('#summary'); s.textContent = '';
-    var row = function (a, b, big) { var d = el('div', { class: 'line' }); d.appendChild(el('span', null, a)); var v = el('b', big ? { class: 'disp', style: 'font-size:20px' } : null, b); d.appendChild(v); s.appendChild(d); };
-    row(c.name + ' × ' + st.qty, uah(c.price * st.qty));
+    var row = function (a, b, big, cls) { var d = el('div', { class: 'line' + (cls ? ' ' + cls : '') }); d.appendChild(el('span', null, a)); var v = el('b', big ? { class: 'disp', style: 'font-size:20px' } : null, b); d.appendChild(v); s.appendChild(d); };
+    row(c.name + ' × ' + st.qty, uah(sub));
     row('Входів', String(c.people * st.qty));
-    row('Разом', uah(c.price * st.qty), true);
-    var pay = $('#pay'); pay.disabled = false; pay.textContent = 'Оплатити ' + uah(c.price * st.qty);
+    if (p) row('Промокод ' + p.code, '−' + uah(p.discount), false, 'disc');
+    row('Разом', uah(total), true);
+    var pay = $('#pay'); pay.disabled = false; pay.textContent = total === 0 ? 'Отримати квиток' : 'Оплатити ' + uah(total);
   }
+
+  // Promo code: checked on the server for this ticket and quantity; the order is checked again when paying.
+  var promoMsg = function (text, ok) { var m = $('#promomsg'); m.hidden = !text; m.textContent = text || ''; m.className = 'small ' + (ok ? 'ok' : 'err'); };
+  function applyPromo(raw) {
+    var c = current(), code = String(raw || '').trim();
+    if (!c) return;
+    if (!code) { promoMsg('Введи промокод'); return; }
+    var b = $('#promoapply'); b.disabled = true;
+    fetch('/api/promo/check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ eventSlug: slug, code: code, typeId: c.id, qty: st.qty }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        b.disabled = false;
+        if (!x.ok) { st.promo = null; promoMsg(x.j.error || 'Промокод не підійшов'); renderCheckout(); return; }
+        st.promo = { code: x.j.code, discount: x.j.discount, total: x.j.total, typeId: c.id, qty: st.qty, kind: x.j.kind, value: x.j.value };
+        $('#promo').value = x.j.code; $('#promobox').open = true;
+        promoMsg('Промокод застосовано: ' + (x.j.kind === 'percent' ? '−' + x.j.value + '%' : '−' + uah(x.j.value)) + '. Прибрати можна, стерши код.', true);
+        renderCheckout();
+      })
+      .catch(function () { b.disabled = false; promoMsg('Немає зв\'язку. Спробуй ще раз.'); });
+  }
+  $('#promoapply').onclick = function () { applyPromo($('#promo').value); };
+  $('#promo').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); applyPromo(this.value); } });
+  $('#promo').addEventListener('input', function () { if (st.promo && this.value.trim().toUpperCase() !== st.promo.code) { st.promo = null; promoMsg(''); renderCheckout(); } });
 
   $('#minus').onclick = function () { st.qty = Math.max(1, st.qty - 1); renderEvent(); };
   $('#plus').onclick = function () { var c = current(); st.qty = Math.min(c ? c.max : 1, st.qty + 1); renderEvent(); };
@@ -123,11 +150,11 @@
     var btn = $('#pay'); btn.disabled = true; btn.textContent = 'Переходимо до оплати…';
     try { localStorage.setItem('wv_contact', JSON.stringify({ name: name, email: email, phone: phone })); } catch (e) { /* ignore */ }
     fetch('/api/orders', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
-      body: JSON.stringify({ eventSlug: slug, typeId: c.id, qty: st.qty, name: name, email: email, phone: phone, agree: true,
+      body: JSON.stringify({ eventSlug: slug, typeId: c.id, qty: st.qty, name: name, email: email, phone: phone, agree: true, promo: st.promo ? st.promo.code : ($('#promo').value.trim() || undefined),
         source: window.waveSource && window.waveSource(), visitor: window.waveVisitor && window.waveVisitor() }) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (x) {
-        if (!x.ok) { btn.disabled = false; renderCheckout(); fail(x.j.error || 'Не вдалося оформити. Спробуй ще раз.', x.j.field); load(); return; }
+        if (!x.ok) { btn.disabled = false; if (x.j.field === 'promo') { st.promo = null; $('#promobox').open = true; } renderCheckout(); fail(x.j.error || 'Не вдалося оформити. Спробуй ще раз.', x.j.field); load(); return; }
         try { var mine = JSON.parse(localStorage.getItem('wv_orders') || '[]'); mine.unshift({ url: x.j.ticketUrl, at: Date.now() }); localStorage.setItem('wv_orders', JSON.stringify(mine.slice(0, 20))); } catch (e) { /* ignore */ }
         location.href = x.j.payUrl;
       })

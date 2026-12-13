@@ -5,6 +5,7 @@ import { pool, tx } from '../db';
 import { clearSession, hash, login, requireRole, setSession, type StaffRequest } from '../lib/auth';
 import { config } from '../config';
 import { pickSlug, shareUrl } from '../domain/links';
+import { normalizeCode, randomCode } from '../domain/promo';
 import { deliver, offerFor, refund } from '../services/orders';
 import { funnel, latestEvents } from '../services/analytics';
 import { SERVER_EVENTS, SITE_EVENTS } from '../domain/attribution';
@@ -204,6 +205,53 @@ admin.get('/api/admin/events/:id/activity', wrap(async (req, res) => {
   res.json({ events: await latestEvents(Number(req.params.id), name) });
 }));
 
+// ── Promo codes ────────────────────────────────────────────────────────────────
+admin.get('/api/admin/promos', wrap(async (req, res) => {
+  const eventId = Number(req.query.event) || null;
+  const r = await pool.query(`SELECT p.id, p.code, p.event_id, e.title AS event_title, p.kind, p.value, p.max_uses, p.valid_until, p.active, p.note, p.created_at,
+      u.email AS created_by,
+      COUNT(o.id) FILTER (WHERE o.status = 'paid')::int AS paid,
+      COUNT(o.id) FILTER (WHERE o.status IN ('pending', 'review'))::int AS pending,
+      COALESCE(SUM(o.discount_uah) FILTER (WHERE o.status = 'paid'), 0)::int AS discount,
+      COALESCE(SUM(o.total_uah) FILTER (WHERE o.status = 'paid'), 0)::int AS revenue
+    FROM promo_codes p LEFT JOIN events e ON e.id = p.event_id LEFT JOIN users u ON u.id = p.created_by
+    LEFT JOIN orders o ON o.promo_id = p.id
+    WHERE ($1::int IS NULL OR p.event_id IS NULL OR p.event_id = $1)
+    GROUP BY p.id, e.title, u.email ORDER BY p.created_at DESC`, [eventId]);
+  res.json({ promos: r.rows });
+}));
+admin.post('/api/admin/promos', wrap(async (req, res) => {
+  const p = z.object({
+    code: z.string().optional(), kind: z.enum(['percent', 'amount']), value: z.number().int().positive().max(100_000),
+    multi: z.boolean(), maxUses: z.number().int().positive().max(100_000).nullable().optional(),
+    validUntil: z.string().datetime({ offset: true }).nullable().optional(), note: z.string().trim().max(200).default(''), eventId: z.number().int().nullable(),
+  }).safeParse(req.body);
+  if (!p.success) return bad(res, 'Перевір знижку й тип промокоду');
+  const b = p.data;
+  if (b.kind === 'percent' && b.value > 100) return bad(res, 'Знижка у відсотках — не більше 100');
+  const typed = b.code?.trim() ? normalizeCode(b.code) : null;
+  if (b.code?.trim() && !typed) return bad(res, 'Код: латинські літери, цифри й дефіс, від 3 до 30 символів');
+  const maxUses = b.multi ? (b.maxUses ?? null) : 1;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = typed ?? randomCode(8);
+    try {
+      const r = await pool.query(`INSERT INTO promo_codes (code, event_id, kind, value, max_uses, valid_until, note, created_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, code`, [code, b.eventId, b.kind, b.value, maxUses, b.validUntil ?? null, b.note, req.staff!.id]);
+      res.status(201).json(r.rows[0]); return;
+    } catch (e) {
+      if ((e as { code?: string }).code !== '23505') throw e;
+      if (typed) return bad(res, 'Такий промокод уже є', 409);
+    }
+  }
+  return bad(res, 'Не вдалося згенерувати код, спробуй ще раз', 500);
+}));
+admin.post('/api/admin/promos/:id/active', wrap(async (req, res) => {
+  const p = z.object({ active: z.boolean() }).safeParse(req.body);
+  if (!p.success) return bad(res, 'bad request');
+  await pool.query('UPDATE promo_codes SET active = $2 WHERE id = $1', [Number(req.params.id), p.data.active]);
+  res.json({ ok: true });
+}));
+
 // ── Orders ─────────────────────────────────────────────────────────────────────
 admin.get('/api/admin/orders', wrap(async (req, res) => {
   const eventId = Number(req.query.event) || null;
@@ -212,6 +260,7 @@ admin.get('/api/admin/orders', wrap(async (req, res) => {
   const r = await pool.query(`SELECT o.id, o.code, o.status, o.name, o.email, o.phone, o.total_uah, o.created_at, o.paid_at, o.refunded_at, o.source_last, o.source_first, o.heard,
       o.browser, o.device, o.mail_sent_at, o.mail_error, o.invoice_id, o.provider, e.title AS event,
       o.card_mask, o.card_last4, o.card_system, o.pay_method, o.card_bank, o.card_country, o.fail_reason, o.payment_info,
+      o.subtotal_uah, o.discount_uah, (SELECT code FROM promo_codes WHERE id = o.promo_id) AS promo_code,
       -- Source as the funnel saw it (creative, UTM or referrer); older orders fall back to their link.
       COALESCE(a.source, CASE WHEN l.channel IS NOT NULL THEN l.channel WHEN l.slug IS NOT NULL THEN 'other' ELSE 'direct' END) AS src,
       COALESCE(a.content, l.utm_content, l.slug) AS src_content, a.campaign AS src_campaign, l.name AS link_name, lf.name AS first_link_name,
@@ -279,13 +328,14 @@ admin.get('/api/admin/events/:id/stats', wrap(async (req, res) => { res.json(awa
 const csvCell = (v: unknown) => { const s = v === null || v === undefined ? '' : v instanceof Date ? v.toISOString() : String(v); return `"${s.replace(/^([=+\-@\t\r])/, "'$1").replace(/"/g, '""')}"`; };
 admin.get('/api/admin/events/:id/orders.csv', wrap(async (req, res) => {
   const r = await pool.query(`SELECT o.code, o.status, o.created_at, o.paid_at, o.name, o.email, o.phone, o.total_uah, o.source_last, o.source_first, o.heard, o.browser, o.device,
+      o.subtotal_uah, o.discount_uah, (SELECT code FROM promo_codes WHERE id = o.promo_id) AS promo_code,
       o.card_mask, o.card_system, o.pay_method, o.card_bank, o.card_country, o.fail_reason, o.payment_info->>'approvalCode' AS approval_code, o.payment_info->>'rrn' AS rrn, o.payment_info->>'tranId' AS tran_id, a.source AS utm_source, a.content AS ad_name, a.campaign AS utm_campaign, l.name AS link_name,
       (SELECT string_agg(t.name || ' x ' || i.qty, ', ') FROM order_items i JOIN ticket_types t ON t.id = i.ticket_type_id WHERE i.order_id = o.id) AS items
     FROM orders o
     LEFT JOIN links l ON l.slug = o.source_last
     LEFT JOIN LATERAL (SELECT source, content, campaign FROM analytics_events x WHERE x.order_id = o.id ORDER BY x.id LIMIT 1) a ON true
     WHERE o.event_id = $1 ORDER BY o.created_at`, [Number(req.params.id)]);
-  const cols = ['code', 'status', 'created_at', 'paid_at', 'name', 'email', 'phone', 'total_uah', 'items', 'utm_source', 'ad_name', 'utm_campaign', 'link_name', 'source_last', 'source_first', 'heard',
+  const cols = ['code', 'status', 'created_at', 'paid_at', 'name', 'email', 'phone', 'total_uah', 'subtotal_uah', 'discount_uah', 'promo_code', 'items', 'utm_source', 'ad_name', 'utm_campaign', 'link_name', 'source_last', 'source_first', 'heard',
     'browser', 'device', 'card_mask', 'card_system', 'pay_method', 'card_bank', 'card_country', 'approval_code', 'rrn', 'tran_id', 'fail_reason'];
   res.type('text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="orders.csv"')
     .send('﻿' + [cols.join(','), ...r.rows.map((row) => cols.map((c) => csvCell(row[c])).join(','))].join('\n'));

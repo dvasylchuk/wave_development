@@ -6,6 +6,7 @@ import { alert } from '../lib/alert';
 import { orderCode, ticketCode, token } from '../lib/codes';
 import { logEvent } from '../lib/log';
 import { trackOrder } from './analytics';
+import { applyPromo, checkPromo, normalizeCode, PROMO_MESSAGES, type PromoRow } from '../domain/promo';
 import { cardDetails } from '../domain/payment';
 import * as mono from '../lib/monobank';
 import { sendTicketsMail } from './mails';
@@ -49,8 +50,9 @@ export const offerFor = async (eventId: number): Promise<Offer> => buildOffer(aw
 export interface OrderInput {
   eventSlug: string; typeId: number; qty: number; name: string; email: string; phone: string; heard?: string;
   sourceLast?: string; sourceFirst?: string; clickId?: number; visitor?: string; browser: string; device: string;
+  promo?: string;
 }
-export type CreateResult = { ok: true; payUrl: string; token: string } | { ok: false; status: number; error: string };
+export type CreateResult = { ok: true; payUrl: string; token: string } | { ok: false; status: number; error: string; field?: string };
 
 const REASONS: Record<string, string> = {
   not_on_sale: 'Ця хвиля вже закрилась. Онови сторінку: там актуальна ціна.',
@@ -68,6 +70,31 @@ const MAX_PENDING = 2;
  * check-and-insert, so two buyers can never take the same last seats. The payment invoice is created after
  * the hold; if that fails, the order is marked failed and the hold is released.
  */
+/** A promo code with how many times it is taken (paid, or being paid like a held seat). `lock` for the order transaction. */
+const loadPromo = async (q: Q, code: string, lock = false): Promise<PromoRow | null> => {
+  const p = (await q.query<Omit<PromoRow, 'used'>>(`SELECT id, code, event_id, kind, value, max_uses, valid_until, active FROM promo_codes WHERE code = $1${lock ? ' FOR UPDATE' : ''}`, [code])).rows[0];
+  if (!p) return null;
+  const u = await q.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM orders WHERE promo_id = $1 AND status IN ('paid', 'pending', 'review')`, [p.id]);
+  return { ...p, used: u.rows[0].n };
+};
+
+/** For the checkout form: is this code good for this order, and what does it give. Nothing is reserved. */
+export const quotePromo = async (eventSlug: string, rawCode: string, typeId: number, qty: number):
+  Promise<{ ok: true; code: string; kind: string; value: number; subtotal: number; discount: number; total: number } | { ok: false; error: string }> => {
+  const code = normalizeCode(rawCode);
+  const event = await getEvent(eventSlug);
+  if (!event) return { ok: false, error: 'Подію не знайдено.' };
+  if (!code) return { ok: false, error: PROMO_MESSAGES.not_found };
+  const promo = await loadPromo(pool, code);
+  const why = checkPromo(promo, event.id, new Date());
+  if (why || !promo) return { ok: false, error: PROMO_MESSAGES[why ?? 'not_found'] };
+  const offer = await offerFor(event.id);
+  const item = offer.wave?.id === typeId ? offer.wave : offer.extras.find((e) => e.id === typeId);
+  if (!item) return { ok: false, error: REASONS.not_on_sale };
+  const subtotal = item.price * Math.max(1, Math.min(qty, 10));
+  return { ok: true, code, kind: promo.kind, value: promo.value, subtotal, ...applyPromo(subtotal, promo) };
+};
+
 export const createOrder = async (input: OrderInput): Promise<CreateResult> => {
   let o = input;
   const event = await getEvent(o.eventSlug);
@@ -91,26 +118,44 @@ export const createOrder = async (input: OrderInput): Promise<CreateResult> => {
     const known = await c.query<{ slug: string }>('SELECT slug FROM links WHERE slug = ANY($1)', [[o.sourceLast, o.sourceFirst].filter(Boolean)]);
     const ok = (x?: string) => (x && known.rows.some((r) => r.slug === x) ? x : undefined);
     o = { ...o, sourceLast: ok(o.sourceLast), sourceFirst: ok(o.sourceFirst) ?? ok(o.sourceLast) };
-    const total = chk.item.price * o.qty;
+    const subtotal = chk.item.price * o.qty;
+    // Promo: locked like the ticket types, so a single-use code can't be taken by two orders at once.
+    let promo: PromoRow | null = null;
+    if (o.promo) {
+      const code = normalizeCode(o.promo);
+      promo = code ? await loadPromo(c, code, true) : null;
+      const why = checkPromo(promo, event.id, new Date());
+      if (why) return { error: PROMO_MESSAGES[why], field: 'promo' };
+    }
+    const { discount, total } = promo ? applyPromo(subtotal, promo) : { discount: 0, total: subtotal };
     const r = await c.query<{ id: string; code: string; token: string }>(
       `INSERT INTO orders (code, token, event_id, name, email, phone, total_uah, provider, hold_until,
-                           source_last, source_first, click_id, heard, visitor, browser, device)
-       VALUES ($1, $2, $3, $4, lower($5), $6, $7, $8, now() + make_interval(mins => $9), $10, $11, $12, $13, $14, $15, $16)
+                           source_last, source_first, click_id, heard, visitor, browser, device, promo_id, subtotal_uah, discount_uah)
+       VALUES ($1, $2, $3, $4, lower($5), $6, $7, $8, now() + make_interval(mins => $9), $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
        RETURNING id, code, token`,
       [orderCode(), token(), event.id, o.name, o.email, o.phone, total, event.provider, config.HOLD_MINUTES,
-        o.sourceLast ?? null, o.sourceFirst ?? null, o.clickId ?? null, o.heard ?? null, o.visitor ?? null, o.browser, o.device]);
+        o.sourceLast ?? null, o.sourceFirst ?? null, o.clickId ?? null, o.heard ?? null, o.visitor ?? null, o.browser, o.device,
+        promo?.id ?? null, subtotal, discount]);
     await c.query('INSERT INTO order_items (order_id, ticket_type_id, qty, unit_price_uah) VALUES ($1, $2, $3, $4)',
       [r.rows[0].id, chk.item.id, o.qty, chk.item.price]);
-    return { order: r.rows[0], item: chk.item, total };
+    return { order: r.rows[0], item: chk.item, total, discount, promo: promo?.code ?? null };
   });
-  if ('error' in held) return { ok: false, status: 409, error: held.error! };
-  const { order, item, total } = held;
-  logEvent('order_created', { order: order.code, party: event.slug, type: item.name, qty: o.qty, total, source: o.sourceLast ?? null, browser: o.browser, provider: event.provider });
+  if ('error' in held) return { ok: false, status: 409, error: held.error!, field: held.field };
+  const { order, item, total, discount, promo } = held;
+  logEvent('order_created', { order: order.code, party: event.slug, type: item.name, qty: o.qty, total, discount, promo, source: o.sourceLast ?? null, browser: o.browser, provider: event.provider });
+
+  // 100% promo (an invitation): nothing to pay, the tickets are issued right away.
+  if (total === 0) {
+    await pool.query("UPDATE orders SET provider = 'free' WHERE id = $1", [order.id]);
+    trackOrder('order_created', order.id, { type: item.name, qty: o.qty, promo });
+    await confirmPaid(order.id);
+    return { ok: true, payUrl: `${config.PUBLIC_URL}/t/${order.token}`, token: order.token };
+  }
 
   if (event.provider === 'fake') {
     const payUrl = `${config.PUBLIC_URL}/pay/fake/${order.token}`;
     await pool.query('UPDATE orders SET page_url = $2 WHERE id = $1', [order.id, payUrl]);
-    trackOrder('order_created', order.id, { type: item.name, qty: o.qty });
+    trackOrder('order_created', order.id, { type: item.name, qty: o.qty, promo });
     return { ok: true, payUrl, token: order.token };
   }
   try {
@@ -120,10 +165,12 @@ export const createOrder = async (input: OrderInput): Promise<CreateResult> => {
       redirectUrl: `${config.PUBLIC_URL}/t/${order.token}`,
       webhookUrl: `${config.PUBLIC_URL}/api/mono/webhook`,
       validitySec: config.HOLD_MINUTES * 60,
-      basket: [{ name: `${event.title}: ${item.name}`, qty: o.qty, sum: item.price }],
+      // With a discount the basket is one line at the paid amount, so it always adds up to the invoice.
+      basket: discount ? [{ name: `${event.title}: ${item.name} × ${o.qty}, промокод ${promo}`, qty: 1, sum: total }]
+        : [{ name: `${event.title}: ${item.name}`, qty: o.qty, sum: item.price }],
     });
     await pool.query('UPDATE orders SET invoice_id = $2, page_url = $3 WHERE id = $1', [order.id, inv.invoiceId, inv.pageUrl]);
-    trackOrder('order_created', order.id, { type: item.name, qty: o.qty });
+    trackOrder('order_created', order.id, { type: item.name, qty: o.qty, promo });
     return { ok: true, payUrl: inv.pageUrl, token: order.token };
   } catch (e) {
     await pool.query("UPDATE orders SET status = 'failed' WHERE id = $1", [order.id]);

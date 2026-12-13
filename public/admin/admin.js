@@ -47,11 +47,12 @@
   function show(t) {
     tab = t;
     document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.t === t); });
-    ['stats', 'analytics', 'orders', 'links', 'event', 'team'].forEach(function (x) { $('#t-' + x).hidden = x !== t; });
+    ['stats', 'analytics', 'orders', 'links', 'promos', 'event', 'team'].forEach(function (x) { $('#t-' + x).hidden = x !== t; });
     if (t === 'stats' && evId) loadStats();
     if (t === 'analytics' && evId) loadAnalytics();
     if (t === 'orders') loadOrders();
     if (t === 'links') loadLinks();
+    if (t === 'promos') loadPromos();
     if (t === 'event' && evId) loadEvent();
     if (t === 'team') loadUsers();
   }
@@ -182,6 +183,7 @@
   }
   function detailRow(o) {
     var f = [['Створено', fmtDT(o.created_at)], ['Оплачено', fmtDT(o.paid_at)], o.refunded_at ? ['Повернено', fmtDT(o.refunded_at)] : null,
+      o.promo_code ? ['Промокод', o.promo_code + ': −' + uah(o.discount_uah) + ' (без знижки ' + uah(o.subtotal_uah) + ')'] : null,
       ['Канал (utm_source)', srcLabel(o.src)], ['Креатив (ad name)', orderCreative(o) || '—'], ['utm_content', o.src_content || '—'], ['Кампанія', o.src_campaign || '—'],
       ['Посилання', o.source_last ? '/go/' + o.source_last : '—'], ['Перший дотик', o.first_link_name || o.source_first || '—'],
       ['Браузер', (o.browser || '—') + (o.device ? ', ' + (o.device === 'mobile' ? 'телефон' : "комп'ютер") : '')],
@@ -208,7 +210,7 @@
         return '<tr class="orow" data-oid="' + o.id + '"><td><span class="mono">' + esc(o.code) + '</span> <span class="badge ' + o.status + '">' + (STATUS[o.status] || o.status) + '</span>' +
           '<div class="small muted">' + new Date(o.created_at).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '</div>' + (mail ? '<div class="small">лист ' + mail + '</div>' : '') + '</td>' +
           '<td>' + esc(o.name) + '<div class="small muted">' + esc(o.email) + '</div><div class="small muted">' + esc(o.phone) + '</div></td>' +
-          '<td class="wrapc">' + esc(o.items) + '<div><b>' + uah(o.total_uah) + '</b></div>' + (o.checked_in ? '<div class="small ok">пройшли: ' + o.checked_in + '</div>' : '') + '</td>' +
+          '<td class="wrapc">' + esc(o.items) + '<div><b>' + uah(o.total_uah) + '</b></div>' + (o.promo_code ? '<div class="small ok">' + esc(o.promo_code) + ' −' + uah(o.discount_uah) + '</div>' : '') + (o.checked_in ? '<div class="small ok">пройшли: ' + o.checked_in + '</div>' : '') + '</td>' +
           '<td class="wrapc"><span class="badge ch-' + esc(o.src) + '">' + esc(srcLabel(o.src)) + '</span>' + (cr ? '<div class="small">' + esc(cr) + '</div>' : '') + (o.src_campaign ? '<div class="small muted mono">' + esc(o.src_campaign) + '</div>' : '') + '</td>' +
           '<td class="pay">' + payCell(o) + '</td><td class="wrapc acts">' + act + '</td></tr>';
       }).join('') || '<tr><td colspan="6" class="muted">Замовлень немає</td></tr>';
@@ -289,6 +291,45 @@
     api('/api/admin/links', { method: 'POST', body: { slug: slug, name: $('#lname').value.trim(), eventId: evId } })
       .then(function (j) { msg('#lmsg', 'Готово: ' + j.url, true); $('#lslug').value = ''; $('#lname').value = ''; loadLinks(); })
       .catch(function (er) { msg('#lmsg', er.message); });
+  });
+
+  // ── Промокоди ──
+  var pMulti = false;
+  $('#pmulti').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-m]'); if (!b) return;
+    pMulti = b.dataset.m === '1';
+    $('#pmulti').querySelectorAll('button').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+    $('#pmaxl').hidden = !pMulti;
+  });
+  var promoValue = function (p) { return p.kind === 'percent' ? '−' + p.value + '%' : '−' + uah(p.value); };
+  function loadPromos() {
+    api('/api/admin/promos' + (evId ? '?event=' + evId : '')).then(function (j) {
+      $('#promos').innerHTML = j.promos.map(function (p) {
+        var usedTxt = p.paid + (p.max_uses ? ' з ' + p.max_uses : '') + (p.pending ? '<div class="small muted">' + p.pending + ' зараз оплачують</div>' : '');
+        var used = p.max_uses && p.paid >= p.max_uses, busy = p.max_uses && p.paid + p.pending >= p.max_uses, expired = p.valid_until && new Date(p.valid_until) <= new Date();
+        var state = !p.active ? '<span class="badge failed">вимкнено</span>' : expired ? '<span class="badge">термін минув</span>' : used ? '<span class="badge">використано</span>'
+          : busy ? '<span class="badge review" title="Звільниться, якщо людина не оплатить за 15 хвилин">зараз оплачують</span>' : '<span class="badge paid">діє</span>';
+        return '<tr><td><span class="mono">' + esc(p.code) + '</span> <button class="link small" data-copy="' + esc(p.code) + '">копіювати</button>' + (p.note ? '<div class="small muted">' + esc(p.note) + '</div>' : '') + '</td>' +
+          '<td>' + promoValue(p) + (p.event_title ? '' : '<div class="small muted">усі події</div>') + '</td>' +
+          '<td>' + (p.max_uses === 1 ? 'одноразовий' : 'багаторазовий' + (p.max_uses ? '<div class="small muted">до ' + p.max_uses + ' разів</div>' : '')) + (p.valid_until ? '<div class="small muted">до ' + fmtDT(p.valid_until) + '</div>' : '') + '</td>' +
+          '<td class="n">' + usedTxt + '</td><td class="n">' + uah(p.discount) + '</td><td class="n">' + uah(p.revenue) + '</td>' +
+          '<td class="small">' + fmtDT(p.created_at) + '<div class="muted">' + esc(p.created_by || '') + '</div></td>' +
+          '<td>' + state + ' <button class="link small" data-act="' + p.id + '" data-on="' + (p.active ? '0' : '1') + '">' + (p.active ? 'вимкнути' : 'увімкнути') + '</button></td></tr>';
+      }).join('') || '<tr><td colspan="8" class="muted">Промокодів ще немає</td></tr>';
+    });
+  }
+  $('#promos').addEventListener('click', function (e) {
+    var c = e.target.closest('[data-copy]'); if (c) { copyHandler(e); return; }
+    var b = e.target.closest('[data-act]'); if (!b) return;
+    api('/api/admin/promos/' + b.dataset.act + '/active', { method: 'POST', body: { active: b.dataset.on === '1' } }).then(loadPromos);
+  });
+  $('#pform').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var until = $('#puntil').value ? new Date($('#puntil').value).toISOString() : null;
+    api('/api/admin/promos', { method: 'POST', body: { code: $('#pcode').value.trim() || undefined, kind: $('#pkind').value, value: Number($('#pvalue').value),
+      multi: pMulti, maxUses: pMulti && $('#pmax').value ? Number($('#pmax').value) : null, validUntil: until, note: $('#pnote').value.trim(), eventId: $('#pevent').checked ? evId : null } })
+      .then(function (j) { msg('#pmsg', 'Готово: промокод ' + j.code, true); $('#pcode').value = ''; $('#pvalue').value = ''; $('#pnote').value = ''; $('#pmax').value = ''; $('#puntil').value = ''; loadPromos(); })
+      .catch(function (er) { msg('#pmsg', er.message); });
   });
 
   // ── Подія ──

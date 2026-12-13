@@ -23,7 +23,7 @@
     <b class="disp glow" style="font-size:22px">wave</b>
     <select id="evsel" aria-label="Подія"></select>
     <nav id="tabs">
-      <button data-t="stats" class="on">Продажі</button><button data-t="analytics">Аналітика</button><button data-t="orders">Замовлення</button><button data-t="links">Посилання</button><button data-t="event">Подія</button><button data-t="team">Команда</button>
+      <button data-t="stats" class="on">Продажі</button><button data-t="analytics">Аналітика</button><button data-t="orders">Замовлення</button><button data-t="links">Посилання</button><button data-t="promos">Промокоди</button><button data-t="event">Подія</button><button data-t="team">Команда</button>
     </nav>
     <span class="muted small" id="me"></span><button class="btn ghost small" id="logout">Вийти</button>
   </header>
@@ -79,6 +79,22 @@
       </div>
       <div class="row" id="lfilter"><select id="lch"><option value="">Усі канали</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="telegram">Telegram</option><option value="other">Інше</option></select></div>
       <div class="scroll"><table><thead><tr><th>Канал</th><th>Креатив</th><th>Посилання</th><th class="n">Кліки</th><th></th></tr></thead><tbody id="links"></tbody></table></div>
+    </section>
+
+    <section id="t-promos" hidden>
+      <div class="panel"><h3>Новий промокод</h3>
+        <form id="pform" class="pgrid">
+          <label>Код<input id="pcode" placeholder="порожньо — згенеруємо" maxlength="30" autocapitalize="characters" spellcheck="false"></label>
+          <label>Знижка<span class="pval"><input id="pvalue" type="number" min="1" required placeholder="10"><select id="pkind"><option value="percent">%</option><option value="amount">₴</option></select></span></label>
+          <div><span class="lbl">Тип</span><div class="chips" id="pmulti" role="radiogroup" aria-label="Тип промокоду"><button type="button" data-m="0" class="on" aria-pressed="true">Одноразовий</button><button type="button" data-m="1" aria-pressed="false">Багаторазовий</button></div></div>
+          <label id="pmaxl" hidden>Ліміт використань<input id="pmax" type="number" min="1" placeholder="без ліміту"></label>
+          <label>Діє до<input id="puntil" type="datetime-local"></label>
+          <label>Кому / для чого<input id="pnote" maxlength="200" placeholder="напр. студрада, розіграш в Instagram"></label>
+          <label class="check"><input id="pevent" type="checkbox" checked> <span>Лише для вибраної зверху події</span></label>
+          <div><button class="btn small">Створити промокод</button></div>
+        </form>
+        <p id="pmsg" class="small"></p></div>
+      <div class="scroll" style="margin-top:16px"><table><thead><tr><th>Код</th><th>Знижка</th><th>Тип</th><th class="n">Використано</th><th class="n">Знижок дано</th><th class="n">Виручка</th><th>Створено</th><th>Стан</th></tr></thead><tbody id="promos"></tbody></table></div>
     </section>
 
     <section id="t-event" hidden>

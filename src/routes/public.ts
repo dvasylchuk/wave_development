@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { config, isProd } from '../config';
 import { pool } from '../db';
 import { browserOf, deviceOf, refHost } from '../lib/ua';
-import { closeUnpaid, confirmPaid, createOrder, getEvent, offerFor, syncIfStale } from '../services/orders';
+import { closeUnpaid, confirmPaid, createOrder, quotePromo, getEvent, offerFor, syncIfStale } from '../services/orders';
 import { fmtDate, loadOrderView } from '../services/mails';
 import { isBot, SITE_EVENTS } from '../domain/attribution';
 import { recordSiteEvent } from '../services/analytics';
@@ -107,11 +107,23 @@ const OrderBody = z.object({
     last: z.string().regex(SLUG).optional(), first: z.string().regex(SLUG).optional(), clickId: z.number().int().positive().optional(),
   }).optional().catch(undefined),
   visitor: z.string().regex(/^[\w-]{8,40}$/).optional().catch(undefined),
+  promo: z.string().trim().max(40).optional(),
 });
 // Per buyer (IP + email): a whole campus behind one NAT address must still be able to buy at the same time.
 const orderLimiter = rateLimit({ windowMs: 10 * 60_000, max: config.NODE_ENV === 'test' ? 1000 : 15, standardHeaders: true, legacyHeaders: false,
   keyGenerator: (req) => `${req.ip}|${typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 120) : ''}` });
 const ipLimiter = rateLimit({ windowMs: 10 * 60_000, max: config.NODE_ENV === 'test' ? 5000 : 300, standardHeaders: true, legacyHeaders: false });
+
+// Promo check on the checkout form. Limited per address so codes can't be guessed by brute force.
+const promoLimiter = rateLimit({ windowMs: 10 * 60_000, max: config.NODE_ENV === 'test' ? 1000 : 20, standardHeaders: true, legacyHeaders: false,
+  handler: (_req, res) => { res.status(429).json({ error: 'Забагато спроб. Зачекай кілька хвилин.' }); } });
+router.post('/api/promo/check', promoLimiter, wrap(async (req, res) => {
+  const p = z.object({ eventSlug: z.string().regex(SLUG), code: z.string().max(40), typeId: z.number().int().positive(), qty: z.number().int().min(1).max(10) }).safeParse(req.body);
+  if (!p.success) { res.status(400).json({ error: 'Перевір промокод' }); return; }
+  const q = await quotePromo(p.data.eventSlug, p.data.code, p.data.typeId, p.data.qty);
+  if (!q.ok) { res.status(404).json({ error: q.error }); return; }
+  res.json(q);
+}));
 
 router.post('/api/orders', ipLimiter, orderLimiter, wrap(async (req, res) => {
   const p = OrderBody.safeParse(req.body);
@@ -126,9 +138,9 @@ router.post('/api/orders', ipLimiter, orderLimiter, wrap(async (req, res) => {
   const r = await createOrder({
     eventSlug: b.eventSlug, typeId: b.typeId, qty: b.qty, name: b.name, email: b.email, phone: b.phone, heard: b.heard,
     sourceLast: b.source?.last ?? cookieSlug('wv_last'), sourceFirst: b.source?.first ?? cookieSlug('wv_first') ?? b.source?.last,
-    clickId: b.source?.clickId, visitor: b.visitor, browser: browserOf(ua), device: deviceOf(ua),
+    clickId: b.source?.clickId, visitor: b.visitor, browser: browserOf(ua), device: deviceOf(ua), promo: b.promo || undefined,
   });
-  if (!r.ok) { res.status(r.status).json({ error: r.error }); return; }
+  if (!r.ok) { res.status(r.status).json({ error: r.error, field: r.field }); return; }
   res.status(201).json({ payUrl: r.payUrl, ticketUrl: `/t/${r.token}` });
 }));
 
