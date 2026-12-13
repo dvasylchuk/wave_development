@@ -32,7 +32,12 @@ app.get('/health', (_req, res) => { res.json({ ok: true }); });
 app.use(webhookRoutes); // raw body: before the JSON parser
 app.use(express.json({ limit: '200kb' }));
 app.use(cookieParser());
-app.use(express.static(PUBLIC_DIR, { index: false, maxAge: '10m' }));
+// Code and pages are revalidated on every load (a cheap 304 via ETag), so a deploy reaches everyone at once;
+// a stale admin.js next to a fresh page left new tabs blank. Images and fonts keep a short cache.
+app.use(express.static(PUBLIC_DIR, {
+  index: false, maxAge: '10m',
+  setHeaders: (res, file) => { if (/\.(js|css|html|webmanifest)$/.test(file)) res.setHeader('Cache-Control', 'no-cache'); },
+}));
 app.use(publicRoutes);
 app.use(legalRoutes);
 app.use(adminRoutes);
