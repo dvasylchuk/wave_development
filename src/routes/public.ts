@@ -89,7 +89,7 @@ router.get('/api/events/:slug', wrap(async (req, res) => {
     event: { slug: e.slug, brand: e.brand, title: e.title, startsAt: e.starts_at, when: fmtDate(e.starts_at), venue: e.venue, address: e.address,
       mapUrl: e.map_url, description: e.description, notes: e.notes, poster: e.poster_url, onSale: e.status === 'published' },
     offer: { wave: offer.wave ? item(offer.wave) : null, extras: offer.extras.map(item), ladder: offer.ladder },
-    seller: { contact: config.CONTACT_TELEGRAM },
+    seller: { contact: config.CONTACT_TELEGRAM, email: config.CONTACT_EMAIL },
   });
 }));
 
