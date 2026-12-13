@@ -111,7 +111,7 @@ export const ticketsMail = (o: OrderView) => {
   </td></tr>
   <tr><td style="font-size:12px;line-height:1.5;color:#9DBFC4;padding-top:18px">
     Замовлення ${o.code} · ${o.total_uah} грн. Квиток завжди відкривається за посиланням: <a href="${url}" style="color:#9CF2FF">${url.replace(/^https?:\/\//, '')}</a><br>
-    Питання: ${esc(config.CONTACT_TELEGRAM)} у Telegram або ${esc(config.CONTACT_EMAIL)}.<br>${esc(config.SELLER_NAME)}
+    Питання: ${esc(config.CONTACT_TELEGRAM)} у Telegram або ${esc(config.CONTACT_EMAIL)}.
   </td></tr>
 </table></td></tr></table></body></html>`;
   const text = [

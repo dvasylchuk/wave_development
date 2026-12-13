@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 process.env.DATABASE_URL ??= 'postgres://x@localhost/x';
 process.env.JWT_SECRET ??= 'test-secret-0123456789';
 process.env.PUBLIC_URL = 'https://wavetickets.store';
+process.env.SELLER_NAME = 'ФОП Тестовий Продавець';
 
 describe('лист з квитками', async () => {
   const { ticketsMail, calendarUrl } = await import('./mails');
@@ -23,6 +24,8 @@ describe('лист з квитками', async () => {
     expect(m.html).toContain('https://wavetickets.store/t/tok_abcdefghijklmnopqrstuv');
     expect(m.text).toContain('18 грудня, 18:00');
     expect(m.html).not.toContain('Алкоголь');
+    expect(m.html).not.toContain('ФОП');
+    expect(m.text).not.toContain('ФОП');
   });
 
   it('повернений квиток у лист не потрапляє', () => {
