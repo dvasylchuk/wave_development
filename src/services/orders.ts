@@ -4,6 +4,7 @@ import { pool, tx } from '../db';
 import { buildOffer, checkOrder, type Offer, type TypeRow } from '../domain/pricing';
 import { alert } from '../lib/alert';
 import { orderCode, ticketCode, token } from '../lib/codes';
+import { logEvent } from '../lib/log';
 import * as mono from '../lib/monobank';
 import { sendTicketsMail } from './mails';
 
@@ -102,6 +103,7 @@ export const createOrder = async (input: OrderInput): Promise<CreateResult> => {
   });
   if ('error' in held) return { ok: false, status: 409, error: held.error! };
   const { order, item, total } = held;
+  logEvent('order_created', { order: order.code, party: event.slug, type: item.name, qty: o.qty, total, source: o.sourceLast ?? null, browser: o.browser, provider: event.provider });
 
   if (event.provider === 'fake') {
     const payUrl = `${config.PUBLIC_URL}/pay/fake/${order.token}`;
@@ -121,6 +123,7 @@ export const createOrder = async (input: OrderInput): Promise<CreateResult> => {
     return { ok: true, payUrl: inv.pageUrl, token: order.token };
   } catch (e) {
     await pool.query("UPDATE orders SET status = 'failed' WHERE id = $1", [order.id]);
+    logEvent('invoice_failed', { order: order.code, error: (e as Error).message.slice(0, 200) });
     void alert(`Не вдалося створити рахунок monobank: ${(e as Error).message}`, 'mono-create');
     return { ok: false, status: 502, error: 'Оплата зараз недоступна. Спробуй за хвилину.' };
   }
@@ -129,10 +132,10 @@ export const createOrder = async (input: OrderInput): Promise<CreateResult> => {
 /** Mark paid and issue tickets, exactly once. Safe to call repeatedly (webhook retries, sweeps). */
 export const confirmPaid = async (orderId: string): Promise<boolean> => {
   const done = await tx(async (c) => {
-    const r = await c.query<{ id: string; event_id: number }>(
+    const r = await c.query<{ id: string; event_id: number; code: string; total_uah: number; source_last: string | null }>(
       `UPDATE orders SET status = 'paid', paid_at = now()
         WHERE id = $1 AND status IN ('pending', 'expired', 'failed')
-        RETURNING id, event_id`, [orderId]);
+        RETURNING id, event_id, code, total_uah, source_last`, [orderId]);
     const o = r.rows[0];
     if (!o) return null;
     const items = await c.query<{ ticket_type_id: number; qty: number; people: number }>(
@@ -145,20 +148,25 @@ export const confirmPaid = async (orderId: string): Promise<boolean> => {
           [ticketCode(), orderId, o.event_id, it.ticket_type_id, seq, it.people]);
       }
     }
-    return o;
+    return { ...o, tickets: seq };
   });
   if (!done) return false;
+  logEvent('order_paid', { order: done.code, total: done.total_uah, tickets: done.tickets, source: done.source_last });
   await deliver(orderId);
   return true;
 };
+
+const codeOf = async (orderId: string) => (await pool.query<{ code: string }>('SELECT code FROM orders WHERE id = $1', [orderId])).rows[0]?.code ?? orderId;
 
 /** Send (or resend) the tickets email; failures are recorded and alerted, the sweep retries. */
 export const deliver = async (orderId: string): Promise<void> => {
   try {
     await sendTicketsMail(orderId);
     await pool.query('UPDATE orders SET mail_sent_at = now(), mail_error = NULL WHERE id = $1', [orderId]);
+    logEvent('tickets_mail_sent', { order: await codeOf(orderId) });
   } catch (e) {
     await pool.query('UPDATE orders SET mail_error = $2 WHERE id = $1', [orderId, (e as Error).message.slice(0, 300)]);
+    logEvent('tickets_mail_failed', { order: await codeOf(orderId), error: (e as Error).message.slice(0, 200) });
     void alert(`Оплата пройшла, але лист з квитком не надіслано (замовлення ${orderId}): ${(e as Error).message}`, 'mail-' + orderId);
   }
 };
@@ -168,6 +176,7 @@ export const syncInvoice = async (invoiceId: string, verified = true): Promise<m
   const o = (await pool.query<{ id: string; status: string; total_uah: number }>('SELECT id, status, total_uah FROM orders WHERE invoice_id = $1', [invoiceId])).rows[0];
   const st = await mono.invoiceStatus(invoiceId);
   await pool.query('INSERT INTO payment_events (order_id, invoice_id, status, verified) VALUES ($1, $2, $3, $4)', [o?.id ?? null, invoiceId, st.status, verified]);
+  logEvent('invoice_status', { order: o ? await codeOf(o.id) : null, status: st.status, known: Boolean(o) });
   if (!o) return st.status;
   await pool.query('UPDATE orders SET synced_at = now() WHERE id = $1', [o.id]);
   if (st.status === 'success') {
@@ -221,6 +230,7 @@ export const refund = async (orderId: string): Promise<{ ok: boolean; error?: st
     } catch (e) { await undo(); return { ok: false, error: `monobank: ${(e as Error).message}` }; }
   }
   await pool.query('UPDATE tickets SET void = true WHERE order_id = $1', [orderId]);
+  logEvent('order_refunded', { order: claimed.code });
   return { ok: true };
 };
 
@@ -245,6 +255,7 @@ export const sweep = async (): Promise<void> => {
           if (o.over && (st === 'created' || st === null)) {
             await mono.removeInvoice(o.invoice_id).catch(() => undefined);
             await pool.query("UPDATE orders SET status = 'expired' WHERE id = $1 AND status = 'pending'", [o.id]);
+            logEvent('order_expired', { order: await codeOf(o.id) });
           }
           if (o.over && (st === 'processing' || st === 'hold')) void alert(`Оплата замовлення ${o.id} довго в стані ${st}`, 'slow-' + o.id);
         } else if (o.over || !o.invoice_id) {

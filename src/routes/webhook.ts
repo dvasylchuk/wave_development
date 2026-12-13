@@ -2,6 +2,7 @@ import express, { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { pool } from '../db';
 import { alert } from '../lib/alert';
+import { logEvent } from '../lib/log';
 import { verifyWebhook } from '../lib/monobank';
 import { syncInvoice } from '../services/orders';
 
@@ -19,6 +20,7 @@ router.post('/api/mono/webhook', rateLimit({ windowMs: 60_000, max: 300, standar
   try { ok = await verifyWebhook(raw, req.get('x-sign')); } catch (e) { void alert(`Не вдалося перевірити підпис вебхука: ${(e as Error).message}`, 'mono-sign'); }
   if (!ok || typeof invoiceId !== 'string') {
     await pool.query('INSERT INTO payment_events (invoice_id, status, verified) VALUES ($1, $2, false)', [typeof invoiceId === 'string' ? invoiceId.slice(0, 64) : null, 'bad_signature']).catch(() => undefined);
+    logEvent('webhook_rejected', { reason: ok ? 'no_invoice_id' : 'bad_signature' });
     res.status(400).json({ error: 'bad signature' });
     return;
   }
