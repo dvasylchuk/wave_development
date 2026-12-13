@@ -292,12 +292,14 @@
   });
 
   // ── Подія ──
+  // "50.461, 30.482" (as copied from Google Maps) → [lat, lon]; empty or invalid → no point.
+  var mapPt = function () { var m = $('#e-mappt').value.match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/); return m ? [Number(m[1]), Number(m[2])] : [null, null]; };
   var toLocal = function (iso) { var d = new Date(iso); var p = function (n) { return String(n).padStart(2, '0'); }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); };
   var editing = null;
   function fillEvent(e) {
     $('#e-title').value = e.title || ''; $('#e-slug').value = e.slug || ''; $('#e-brand').value = e.brand || 'Next Wave Party';
     $('#e-start').value = e.starts_at ? toLocal(e.starts_at) : ''; $('#e-venue').value = e.venue || ''; $('#e-address').value = e.address || '';
-    $('#e-desc').value = e.description || ''; $('#e-notes').value = e.notes || ''; $('#e-poster').value = e.poster_url || ''; $('#e-map').value = e.map_url || ''; $('#e-mapimg').value = e.map_image || '';
+    $('#e-desc').value = e.description || ''; $('#e-notes').value = e.notes || ''; $('#e-poster').value = e.poster_url || ''; $('#e-map').value = e.map_url || ''; $('#e-mapimg').value = e.map_image || ''; $('#e-mappt').value = e.map_lat != null ? e.map_lat + ', ' + e.map_lon : '';
     $('#e-limit').value = e.order_limit || ''; $('#e-capacity').value = e.capacity || ''; $('#e-status').value = e.status || 'draft'; $('#e-provider').value = e.provider || 'monobank';
   }
   function newEvent() { editing = null; types = []; fillEvent({}); renderTypes(); $('#emsg').textContent = 'Нова подія: збережи її, потім додай квитки.'; }
@@ -310,7 +312,7 @@
     var num = function (id) { var v = $(id).value.trim(); return v ? Number(v) : null; };
     var body = { title: $('#e-title').value.trim(), slug: $('#e-slug').value.trim(), brand: $('#e-brand').value.trim(), startsAt: new Date($('#e-start').value).toISOString(),
       venue: $('#e-venue').value.trim(), address: $('#e-address').value.trim(), description: $('#e-desc').value, notes: $('#e-notes').value,
-      posterUrl: $('#e-poster').value.trim() || null, mapUrl: $('#e-map').value.trim() || null, mapImage: $('#e-mapimg').value.trim() || null, orderLimit: num('#e-limit'), capacity: num('#e-capacity'),
+      posterUrl: $('#e-poster').value.trim() || null, mapUrl: $('#e-map').value.trim() || null, mapImage: $('#e-mapimg').value.trim() || null, mapLat: mapPt()[0], mapLon: mapPt()[1], orderLimit: num('#e-limit'), capacity: num('#e-capacity'),
       status: $('#e-status').value, provider: $('#e-provider').value };
     api(editing ? '/api/admin/events/' + editing : '/api/admin/events', { method: editing ? 'PUT' : 'POST', body: body })
       .then(function (j) { msg('#emsg', 'Збережено', true); return loadEvents(j.id); })

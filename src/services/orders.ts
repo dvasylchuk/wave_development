@@ -13,7 +13,7 @@ import { sendTicketsMail } from './mails';
 type Q = Pick<PoolClient, 'query'>;
 
 export interface EventRow {
-  id: number; slug: string; title: string; starts_at: Date; venue: string; address: string; map_url: string | null; map_image: string | null;
+  id: number; slug: string; title: string; starts_at: Date; venue: string; address: string; map_url: string | null; map_image: string | null; map_lat: number | null; map_lon: number | null;
   description: string; notes: string; poster_url: string | null; status: 'draft' | 'published' | 'closed';
   provider: 'monobank' | 'fake'; order_limit: number | null; capacity: number | null; brand: string;
 }
