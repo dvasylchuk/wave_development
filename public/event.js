@@ -22,7 +22,7 @@
     $('#poster').src = e.poster || '/img/poster.webp';
     var map = e.mapUrl || ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(e.venue + ', ' + e.address));
     $('#maplink').href = map;
-    var mi = $('#mapimg'); mi.hidden = !e.mapImage; if (e.mapImage) { mi.href = map; mi.querySelector('img').src = e.mapImage; }
+    setupMap(e, map);
     // The seller's legal name is in the offer and contacts pages; here only how to reach us.
     var sel = $('#seller'); sel.textContent = data.seller.contact;
     if (data.seller.email) { sel.appendChild(document.createTextNode(' · ')); sel.appendChild(el('a', { href: 'mailto:' + data.seller.email }, data.seller.email)); }
@@ -53,6 +53,42 @@
       $('#bbsum').textContent = uah(c.price * st.qty);
       $('#bbdesc').textContent = c.name + ' × ' + st.qty;
     }
+  }
+
+  // Venue map: a light picture first; the zoomable map (Leaflet + OpenStreetMap) loads only when asked for.
+  var liveMap = null;
+  function setupMap(e, mapUrl) {
+    var box = $('#mapbox'), pt = e.mapPoint;
+    box.hidden = !e.mapImage && !pt;
+    if (box.hidden || liveMap) return;
+    var img = $('#mapimg');
+    img.href = mapUrl;
+    if (e.mapImage) img.querySelector('img').src = e.mapImage; else img.hidden = true;
+    $('#mapzoom').hidden = !pt;
+    if (!pt) return;
+    var open = function (ev) { if (ev) ev.preventDefault(); openLiveMap(pt, e.venue); };
+    img.onclick = open; $('#mapzoom').onclick = open;
+    if (!e.mapImage) open();
+  }
+  function loadLeaflet() {
+    if (window.L) return Promise.resolve();
+    var css = el('link', { rel: 'stylesheet', href: '/vendor/leaflet.css' }); document.head.appendChild(css);
+    return new Promise(function (ok, fail) { var s = el('script', { src: '/vendor/leaflet.js' }); s.onload = ok; s.onerror = fail; document.head.appendChild(s); });
+  }
+  function openLiveMap(pt, venue) {
+    var btn = $('#mapzoom'); btn.disabled = true; btn.textContent = 'Завантажую мапу…';
+    loadLeaflet().then(function () {
+      $('#mapimg').hidden = true; btn.hidden = true;
+      var box = $('#livemap'); box.hidden = false;
+      liveMap = L.map(box, { center: pt, zoom: 17, minZoom: 11, maxZoom: 19, scrollWheelZoom: true, attributionControl: true });
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin',
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+      }).addTo(liveMap);
+      liveMap.attributionControl.setPrefix(false);
+      L.marker(pt, { icon: L.divIcon({ className: 'pin', html: '<span></span>', iconSize: [26, 26], iconAnchor: [13, 13] }), keyboard: false })
+        .addTo(liveMap).bindTooltip(venue, { permanent: true, direction: 'right', offset: [14, 0], className: 'pintip' });
+    }).catch(function () { btn.disabled = false; btn.textContent = 'Не вдалося завантажити мапу. Спробувати ще'; });
   }
 
   function renderCheckout() {

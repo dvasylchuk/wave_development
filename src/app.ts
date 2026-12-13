@@ -18,7 +18,7 @@ app.use(helmet({
       scriptSrc: ["'self'"],
       styleSrc: ["'self'", 'https://fonts.googleapis.com', "'unsafe-inline'"],
       fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-      imgSrc: ["'self'", 'data:', 'blob:'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https://tile.openstreetmap.org'], // map tiles for the venue map
       mediaSrc: ["'self'", 'blob:'],
       connectSrc: ["'self'"],
       frameAncestors: ["'none'"],
