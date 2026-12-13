@@ -5,6 +5,7 @@ import { buildOffer, checkOrder, type Offer, type TypeRow } from '../domain/pric
 import { alert } from '../lib/alert';
 import { orderCode, ticketCode, token } from '../lib/codes';
 import { logEvent } from '../lib/log';
+import { trackOrder } from './analytics';
 import * as mono from '../lib/monobank';
 import { sendTicketsMail } from './mails';
 
@@ -108,6 +109,7 @@ export const createOrder = async (input: OrderInput): Promise<CreateResult> => {
   if (event.provider === 'fake') {
     const payUrl = `${config.PUBLIC_URL}/pay/fake/${order.token}`;
     await pool.query('UPDATE orders SET page_url = $2 WHERE id = $1', [order.id, payUrl]);
+    trackOrder('order_created', order.id, { type: item.name, qty: o.qty });
     return { ok: true, payUrl, token: order.token };
   }
   try {
@@ -120,6 +122,7 @@ export const createOrder = async (input: OrderInput): Promise<CreateResult> => {
       basket: [{ name: `${event.title}: ${item.name}`, qty: o.qty, sum: item.price }],
     });
     await pool.query('UPDATE orders SET invoice_id = $2, page_url = $3 WHERE id = $1', [order.id, inv.invoiceId, inv.pageUrl]);
+    trackOrder('order_created', order.id, { type: item.name, qty: o.qty });
     return { ok: true, payUrl: inv.pageUrl, token: order.token };
   } catch (e) {
     await pool.query("UPDATE orders SET status = 'failed' WHERE id = $1", [order.id]);
@@ -152,8 +155,15 @@ export const confirmPaid = async (orderId: string): Promise<boolean> => {
   });
   if (!done) return false;
   logEvent('order_paid', { order: done.code, total: done.total_uah, tickets: done.tickets, source: done.source_last });
+  trackOrder('order_paid', orderId, { tickets: done.tickets });
   await deliver(orderId);
   return true;
+};
+
+/** Pending order that will not be paid: free the seats and note it in the funnel (once, by the status change). */
+export const closeUnpaid = async (orderId: string, status: 'failed' | 'expired', reason: string): Promise<void> => {
+  const r = await pool.query(`UPDATE orders SET status = $2 WHERE id = $1 AND status = 'pending'`, [orderId, status]);
+  if (r.rowCount) trackOrder('payment_failed', orderId, { reason });
 };
 
 const codeOf = async (orderId: string) => (await pool.query<{ code: string }>('SELECT code FROM orders WHERE id = $1', [orderId])).rows[0]?.code ?? orderId;
@@ -188,9 +198,9 @@ export const syncInvoice = async (invoiceId: string, verified = true): Promise<m
     }
     await confirmPaid(o.id);
   } else if (st.status === 'failure') {
-    await pool.query("UPDATE orders SET status = 'failed' WHERE id = $1 AND status = 'pending'", [o.id]);
+    await closeUnpaid(o.id, 'failed', 'declined');
   } else if (st.status === 'expired') {
-    await pool.query("UPDATE orders SET status = 'expired' WHERE id = $1 AND status = 'pending'", [o.id]);
+    await closeUnpaid(o.id, 'expired', 'expired');
   } else if (st.status === 'reversed') {
     await markRefunded(o.id);
   }
@@ -254,12 +264,12 @@ export const sweep = async (): Promise<void> => {
           // Not paid and nobody is paying right now: close the invoice and free the seats.
           if (o.over && (st === 'created' || st === null)) {
             await mono.removeInvoice(o.invoice_id).catch(() => undefined);
-            await pool.query("UPDATE orders SET status = 'expired' WHERE id = $1 AND status = 'pending'", [o.id]);
+            await closeUnpaid(o.id, 'expired', 'not_paid');
             logEvent('order_expired', { order: await codeOf(o.id) });
           }
           if (o.over && (st === 'processing' || st === 'hold')) void alert(`Оплата замовлення ${o.id} довго в стані ${st}`, 'slow-' + o.id);
         } else if (o.over || !o.invoice_id) {
-          if (o.over) await pool.query("UPDATE orders SET status = 'expired' WHERE id = $1 AND status = 'pending'", [o.id]);
+          if (o.over) await closeUnpaid(o.id, 'expired', 'not_paid');
         }
       } catch (e) { console.error('sweep', o.id, e); }
     }

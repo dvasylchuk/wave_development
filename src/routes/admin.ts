@@ -6,6 +6,8 @@ import { clearSession, hash, login, requireRole, setSession, type StaffRequest }
 import { config } from '../config';
 import { pickSlug, shareUrl } from '../domain/links';
 import { deliver, offerFor, refund } from '../services/orders';
+import { funnel, latestEvents } from '../services/analytics';
+import { SERVER_EVENTS, SITE_EVENTS } from '../domain/attribution';
 
 const router = Router();
 const wrap = (fn: (req: StaffRequest, res: Response) => Promise<unknown>) => (req: StaffRequest, res: Response, next: NextFunction) => { fn(req, res).catch(next); };
@@ -182,6 +184,21 @@ admin.post('/api/admin/links', wrap(async (req, res) => {
     if ((e as { code?: string }).code === '23505') return bad(res, 'Таке посилання вже є', 409);
     throw e;
   }
+}));
+
+// ── Analytics: funnel by channel and creative, live event log ─────────────────────
+const EVENT_NAMES: readonly string[] = [...SITE_EVENTS, ...SERVER_EVENTS];
+admin.get('/api/admin/events/:id/funnel', wrap(async (req, res) => {
+  const days = Number(req.query.days);
+  // "Today" is a Kyiv calendar day; other periods count back from now.
+  const since = req.query.days === 'today'
+    ? (await pool.query<{ t: Date }>(`SELECT (date_trunc('day', now() AT TIME ZONE 'Europe/Kyiv') AT TIME ZONE 'Europe/Kyiv') AS t`)).rows[0].t
+    : Number.isInteger(days) && days > 0 && days <= 365 ? new Date(Date.now() - days * 864e5) : null;
+  res.json(await funnel(Number(req.params.id), since));
+}));
+admin.get('/api/admin/events/:id/activity', wrap(async (req, res) => {
+  const name = typeof req.query.name === 'string' && EVENT_NAMES.includes(req.query.name) ? req.query.name : null;
+  res.json({ events: await latestEvents(Number(req.params.id), name) });
 }));
 
 // ── Orders ─────────────────────────────────────────────────────────────────────

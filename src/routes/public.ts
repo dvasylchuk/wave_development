@@ -6,8 +6,10 @@ import { z } from 'zod';
 import { config, isProd } from '../config';
 import { pool } from '../db';
 import { browserOf, deviceOf, refHost } from '../lib/ua';
-import { confirmPaid, createOrder, getEvent, offerFor, syncIfStale } from '../services/orders';
+import { closeUnpaid, confirmPaid, createOrder, getEvent, offerFor, syncIfStale } from '../services/orders';
 import { fmtDate, loadOrderView } from '../services/mails';
+import { isBot, SITE_EVENTS } from '../domain/attribution';
+import { recordSiteEvent } from '../services/analytics';
 
 export const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
 const router = Router();
@@ -38,6 +40,8 @@ router.get('/go/:slug', wrap(async (req, res) => {
     `SELECT l.id, e.slug AS event_slug FROM links l LEFT JOIN events e ON e.id = l.event_id WHERE l.slug = $1`, [slug])).rows[0] : undefined;
   if (!link) { res.redirect(302, '/'); return; }
   const ua = req.get('user-agent');
+  // Link previews (Telegram, Slack, Facebook) open the link too: send them on without counting a click.
+  if (isBot(ua)) { const ev = link.event_slug ?? await currentEventSlug(); res.redirect(302, ev ? `/e/${ev}` : '/'); return; }
   const params: Record<string, string | boolean> = {};
   for (const k of KEEP) { const v = req.query[k]; if (typeof v === 'string' && v) params[k] = v.slice(0, 100); }
   for (const k of ['fbclid', 'ttclid', 'gclid']) if (req.query[k]) params[k] = true;
@@ -54,6 +58,25 @@ router.get('/go/:slug', wrap(async (req, res) => {
   if (req.query.fbclid) q.set('fbclid', String(req.query.fbclid).slice(0, 500));
   for (const k of KEEP) if (typeof params[k] === 'string') q.set(k, params[k] as string);
   res.redirect(302, `${target}?${q}`);
+}));
+
+// ── Funnel events from the site ─────────────────────────────────────────────────
+const short = z.string().max(120).nullish();
+const SiteEventBody = z.object({
+  name: z.enum(SITE_EVENTS),
+  eventSlug: z.string().regex(SLUG),
+  visitor: z.string().regex(/^[\w-]{8,40}$/).nullish(),
+  touch: z.object({ link: z.string().regex(SLUG).nullish(), utm_source: short, utm_campaign: short, utm_content: short, ref: short }).nullish(),
+  props: z.record(z.union([z.string().max(80), z.number(), z.null()])).refine((p) => Object.keys(p).length <= 8).optional(),
+});
+const eventLimiter = rateLimit({ windowMs: 60_000, max: process.env.NODE_ENV === 'test' ? 10_000 : 60, standardHeaders: true, legacyHeaders: false });
+router.post('/api/t', eventLimiter, wrap(async (req, res) => {
+  const ua = req.get('user-agent');
+  const p = SiteEventBody.safeParse(req.body);
+  if (!p.success || isBot(ua)) { res.status(204).end(); return; }
+  await recordSiteEvent({ name: p.data.name, eventSlug: p.data.eventSlug, visitor: p.data.visitor ?? null, touch: p.data.touch ?? null,
+    browser: browserOf(ua), device: deviceOf(ua), props: p.data.props ?? {} });
+  res.status(204).end();
 }));
 
 // ── Event data ─────────────────────────────────────────────────────────────────
@@ -142,7 +165,7 @@ if (config.FAKE_PAYMENTS) {
     const o = (await pool.query<{ id: string }>(`SELECT id FROM orders WHERE token = $1 AND provider = 'fake'`, [req.params.token])).rows[0];
     if (!o) { res.status(404).end(); return; }
     if (req.params.result === 'success') await confirmPaid(o.id);
-    else await pool.query("UPDATE orders SET status = 'failed' WHERE id = $1 AND status = 'pending'", [o.id]);
+    else await closeUnpaid(o.id, 'failed', 'declined');
     res.json({ ok: true });
   }));
 }

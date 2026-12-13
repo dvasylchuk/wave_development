@@ -47,8 +47,9 @@
   function show(t) {
     tab = t;
     document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.t === t); });
-    ['stats', 'orders', 'links', 'event', 'team'].forEach(function (x) { $('#t-' + x).hidden = x !== t; });
+    ['stats', 'analytics', 'orders', 'links', 'event', 'team'].forEach(function (x) { $('#t-' + x).hidden = x !== t; });
     if (t === 'stats' && evId) loadStats();
+    if (t === 'analytics' && evId) loadAnalytics();
     if (t === 'orders') loadOrders();
     if (t === 'links') loadLinks();
     if (t === 'event' && evId) loadEvent();
@@ -82,6 +83,83 @@
       $('#csv').href = '/api/admin/events/' + evId + '/orders.csv';
     }).catch(function () { /* shown via login */ });
   }
+
+  // ── Аналітика ──
+  var EV = { page_view: 'Зайшов на сторінку', ticket_select: 'Вибрав квиток', checkout_open: 'Відкрив оформлення', order_created: 'Перейшов до оплати', order_paid: 'Оплатив', payment_failed: 'Не оплатив' };
+  var SRC = { instagram: 'Instagram', tiktok: 'TikTok', telegram: 'Telegram', facebook: 'Facebook', google: 'Google', other: 'Інші посилання', referral: 'Інші сайти', direct: 'Напряму' };
+  var REASON = { declined: 'банк відхилив', expired: 'рахунок сплив', not_paid: 'бронь сплила' };
+  var srcLabel = function (s) { return SRC[s] || s || '—'; };
+  var period = '', anChannel = null, anTimer = null, linkNames = {};
+  $('#anname').innerHTML += Object.keys(EV).map(function (k) { return '<option value="' + k + '">' + EV[k] + '</option>'; }).join('');
+  var pct = function (a, b) { return b ? Math.round(a / b * 1000) / 10 + '%' : '—'; };
+  // A creative's human name: the description typed in the admin, else its tag as it came.
+  var creativeName = function (source, content) {
+    if (!content) return source === 'direct' ? 'Без посилання' : 'Без креативу';
+    return linkNames[source + '|' + content] || linkNames['|' + content] || content;
+  };
+  function funRow(r, label) {
+    return '<td class="n">' + r.visitors + '</td><td class="n">' + r.selected + '</td><td class="n">' + r.checkout + '</td><td class="n">' + r.payment +
+      '</td><td class="n"><b>' + r.paid + '</b></td><td class="n">' + pct(r.paid, r.visitors) + '</td><td class="n">' + uah(r.revenue) + '</td>';
+  }
+  var lastFunnel = null;
+  function drawFunnel() {
+    var f = lastFunnel; if (!f) return;
+    var t = f.total, steps = [['Зайшли на сторінку', t.visitors], ['Вибрали квиток', t.selected], ['Відкрили оформлення', t.checkout], ['Перейшли до оплати', t.payment], ['Оплатили', t.paid]];
+    $('#funnel').innerHTML = steps.map(function (s, i) {
+      var prev = i ? steps[i - 1][1] : null;
+      return '<div class="panel step"><span class="muted small">' + s[0] + '</span><b>' + s[1] + '</b><i style="width:' + (t.visitors ? Math.max(2, s[1] / t.visitors * 100) : 0) + '%"></i>' +
+        '<span class="small muted">' + (i ? pct(s[1], prev) + ' від попереднього кроку' : 'людей') + '</span></div>';
+    }).join('') + '<div class="panel step"><span class="muted small">Виручка</span><b>' + uah(t.revenue) + '</b><span class="small muted">' + (t.paid ? 'чек ' + uah(Math.round(t.revenue / t.paid)) : '&nbsp;') + '</span></div>';
+    $('#anch').innerHTML = f.channels.map(function (r) {
+      return '<tr class="pick' + (anChannel === r.source ? ' on' : '') + '" data-src="' + esc(r.source) + '"><td><span class="badge ch-' + esc(r.source) + '">' + esc(srcLabel(r.source)) + '</span></td>' + funRow(r) + '</tr>';
+    }).join('') || '<tr><td colspan="8" class="muted">Даних за цей період ще немає</td></tr>';
+    var cr = f.creatives.filter(function (r) { return !anChannel || r.source === anChannel; });
+    $('#ancrh').textContent = anChannel ? 'Креативи: ' + srcLabel(anChannel) : 'Креативи';
+    $('#ancr').innerHTML = cr.map(function (r) {
+      return '<tr><td><span class="badge ch-' + esc(r.source) + '">' + esc(srcLabel(r.source)) + '</span> ' + esc(creativeName(r.source, r.content)) +
+        (r.content && creativeName(r.source, r.content) !== r.content ? '<div class="mono small muted">' + esc(r.content) + '</div>' : '') + '</td>' + funRow(r) + '</tr>';
+    }).join('') || '<tr><td colspan="8" class="muted">Даних за цей період ще немає</td></tr>';
+  }
+  function loadFunnel() {
+    var q = period ? '?days=' + period : '';
+    return api('/api/admin/events/' + evId + '/funnel' + q).then(function (f) { lastFunnel = f; drawFunnel(); });
+  }
+  function loadLog() {
+    var n = $('#anname').value;
+    return api('/api/admin/events/' + evId + '/activity' + (n ? '?name=' + n : '')).then(function (j) {
+      $('#anlog').innerHTML = j.events.map(function (e) {
+        var p = e.props || {}, d = [];
+        if (p.type) d.push(p.type + (p.qty > 1 ? ' × ' + p.qty : ''));
+        if (p.price) d.push(uah(p.price));
+        if (p.sum) d.push(uah(p.sum));
+        if (p.order) d.push('№ ' + p.order + (p.total ? ', ' + uah(p.total) : ''));
+        if (p.reason) d.push(REASON[p.reason] || p.reason);
+        if (e.name === 'page_view' && p.wave) d.push('у продажу ' + p.wave);
+        var when = new Date(e.created_at);
+        return '<tr><td class="mono small">' + when.toLocaleTimeString('uk-UA') + '<div class="muted">' + when.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' }) + '</div></td>' +
+          '<td><span class="ev ev-' + esc(e.name) + '">' + esc(EV[e.name] || e.name) + '</span></td>' +
+          '<td><span class="badge ch-' + esc(e.source) + '">' + esc(srcLabel(e.source)) + '</span>' + (e.content ? '<div class="small muted">' + esc(creativeName(e.source, e.content)) + '</div>' : '') + '</td>' +
+          '<td class="small">' + esc(e.browser || '—') + '<div class="muted">' + (e.device === 'mobile' ? 'телефон' : e.device === 'desktop' ? "комп'ютер" : '') + '</div></td>' +
+          '<td class="mono small muted">' + esc(e.visitor ? e.visitor.slice(0, 6) : '—') + '</td><td class="small">' + esc(d.join(' · ')) + '</td></tr>';
+      }).join('') || '<tr><td colspan="6" class="muted">Подій ще немає. Відкрий сторінку події, і перша з\'явиться тут.</td></tr>';
+    });
+  }
+  function loadAnalytics() {
+    clearInterval(anTimer);
+    api('/api/admin/links').then(function (j) {
+      linkNames = {};
+      j.links.forEach(function (l) { linkNames[(l.channel || 'other') + '|' + (l.channel ? (l.utm_content || l.slug) : l.slug)] = l.name; linkNames['|' + l.slug] = l.name; });
+    }).catch(function () { /* names are a nicety */ }).then(function () { loadFunnel(); loadLog(); });
+    anTimer = setInterval(function () { if (tab !== 'analytics' || document.hidden) return; loadLog(); loadFunnel(); }, 10000);
+  }
+  $('#anper').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-d]'); if (!b) return;
+    period = b.dataset.d;
+    $('#anper').querySelectorAll('button').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+    loadFunnel();
+  });
+  $('#anch').addEventListener('click', function (e) { var r = e.target.closest('[data-src]'); if (!r) return; anChannel = anChannel === r.dataset.src ? null : r.dataset.src; drawFunnel(); });
+  $('#anname').addEventListener('change', loadLog);
 
   // ── Замовлення ──
   function loadOrders() {
