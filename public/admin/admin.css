@@ -20,3 +20,14 @@ h3{font-size:16px;margin-bottom:8px}
 .badge.paid{color:var(--ok);border-color:var(--ok)}.badge.refunded,.badge.failed{color:var(--bad);border-color:var(--bad)}
 .link{background:none;border:0;color:var(--glow);cursor:pointer;font:inherit;padding:0;text-decoration:underline}
 .ok{color:var(--ok)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.chips button{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--mute);font:14px Inter,sans-serif;cursor:pointer}
+.chips button.on{background:var(--glow);color:#03181c;border-color:var(--glow)}
+.gen{display:grid;gap:4px;padding:10px 12px;border:1px dashed var(--line);border-radius:12px;margin-bottom:8px}
+.gen code{font:13px "IBM Plex Mono",monospace;color:var(--glow);word-break:break-all}
+td.url{word-break:break-all;white-space:normal;min-width:16em}
+#lfilter select{flex:0 1 220px}
+.badge.ch-instagram{color:#ffb4d9;border-color:#ffb4d9}.badge.ch-tiktok{color:#9CF2FF;border-color:#9CF2FF}.badge.ch-telegram{color:#9cc9ff;border-color:#9cc9ff}
+.url-in{display:none;color:var(--glow);word-break:break-all;margin-top:6px}
+@media(max-width:700px){#t-links th:nth-child(3),#t-links td.url{display:none}.url-in{display:block}}
+table.mini{font-size:14px}table.mini th,table.mini td{padding:8px 4px}

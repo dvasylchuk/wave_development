@@ -33,11 +33,11 @@
       <div class="kpis" id="kpis"></div>
       <div class="grid2">
         <div class="panel"><h3>Продажі за джерелами</h3><p class="muted small">Останній клік перед замовленням. «Перший дотик» — скільки оплат почались із цього посилання.</p>
-          <div class="scroll"><table><thead><tr><th>Посилання</th><th class="n">Кліки</th><th class="n">Замовлення</th><th class="n">Оплати</th><th class="n">Конв.</th><th class="n">Виручка</th><th class="n">Сер. чек</th><th class="n">Перший дотик</th></tr></thead><tbody id="src"></tbody></table></div></div>
+          <div class="scroll"><table><thead><tr><th>Креатив</th><th class="n">Кліки</th><th class="n">Замовлення</th><th class="n">Оплати</th><th class="n">Конв.</th><th class="n">Виручка</th><th class="n">Сер. чек</th><th class="n">Перший дотик</th></tr></thead><tbody id="src"></tbody></table></div></div>
         <div class="side">
+          <div class="panel"><h3>Канали</h3><div id="channels"></div></div>
           <div class="panel"><h3>Оплати по днях</h3><div class="days" id="days"></div></div>
           <div class="panel"><h3>Хвилі</h3><div id="wavestat"></div></div>
-          <div class="panel"><h3>«Звідки дізнались»</h3><div id="heard"></div></div>
           <div class="panel"><h3>Браузери</h3><div id="browsers"></div></div>
         </div>
       </div>
@@ -50,10 +50,21 @@
     </section>
 
     <section id="t-links" hidden>
-      <div class="panel"><h3>Нове коротке посилання</h3>
-        <form id="lform" class="row"><input id="lname" placeholder="Назва, напр. Сторіз 14.12 з цінами" required><input id="lslug" placeholder="адреса, напр. ig-story-1412" required pattern="[a-z0-9-]{1,40}"><button class="btn small">Створити</button></form>
-        <p class="muted small">Адреса: латиниця, цифри й дефіс. Посилання веде на вибрану зверху подію.</p><p id="lmsg" class="small"></p></div>
-      <div class="scroll"><table><thead><tr><th>Назва</th><th>Посилання</th><th>Подія</th><th class="n">Кліки</th><th></th></tr></thead><tbody id="links"></tbody></table></div>
+      <div class="grid2" style="margin-bottom:16px">
+        <div class="panel"><h3>Креатив для соцмереж</h3>
+          <p class="muted small">Вибери канал і коротко опиши креатив: що на ньому й коли виходить. Посилання з UTM згенерується саме.</p>
+          <form id="cform">
+            <div class="chips" id="cch" role="radiogroup" aria-label="Канал"><button type="button" data-ch="instagram" class="on" aria-pressed="true">Instagram</button><button type="button" data-ch="tiktok" aria-pressed="false">TikTok</button><button type="button" data-ch="telegram" aria-pressed="false">Telegram</button></div>
+            <div class="row"><input id="cname" placeholder="Напр. Рілс із залом, 14.12" maxlength="100" required><button class="btn small">Створити посилання</button></div>
+          </form>
+          <div class="gen" id="cprev" hidden><span class="muted small">Буде таке посилання</span><code id="curl"></code></div>
+          <p id="cmsg" class="small"></p></div>
+        <div class="panel"><h3>Інше посилання</h3>
+          <form id="lform" class="row"><input id="lname" placeholder="Назва, напр. Постер у корпусі" required><input id="lslug" placeholder="адреса, напр. qr-poster-2" required pattern="[a-z0-9-]{1,40}"><button class="btn small">Створити</button></form>
+          <p class="muted small">Для постерів, розсилок, Slack. Адреса: латиниця, цифри й дефіс.</p><p id="lmsg" class="small"></p></div>
+      </div>
+      <div class="row" id="lfilter"><select id="lch"><option value="">Усі канали</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="telegram">Telegram</option><option value="other">Інше</option></select></div>
+      <div class="scroll"><table><thead><tr><th>Канал</th><th>Креатив</th><th>Посилання</th><th class="n">Кліки</th><th></th></tr></thead><tbody id="links"></tbody></table></div>
     </section>
 
     <section id="t-event" hidden>

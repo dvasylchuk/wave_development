@@ -52,6 +52,7 @@ router.get('/go/:slug', wrap(async (req, res) => {
   // The source also travels in the URL: in-app browsers (Instagram, Telegram) may drop cookies.
   const q = new URLSearchParams({ src: slug, cid: c.rows[0].id });
   if (req.query.fbclid) q.set('fbclid', String(req.query.fbclid).slice(0, 500));
+  for (const k of KEEP) if (typeof params[k] === 'string') q.set(k, params[k] as string);
   res.redirect(302, `${target}?${q}`);
 }));
 
