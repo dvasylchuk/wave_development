@@ -98,7 +98,7 @@
     row(c.name + ' × ' + st.qty, uah(c.price * st.qty));
     row('Входів', String(c.people * st.qty));
     row('Разом', uah(c.price * st.qty), true);
-    $('#pay').textContent = 'Оплатити ' + uah(c.price * st.qty);
+    var pay = $('#pay'); pay.disabled = false; pay.textContent = 'Оплатити ' + uah(c.price * st.qty);
   }
 
   $('#minus').onclick = function () { st.qty = Math.max(1, st.qty - 1); renderEvent(); };
@@ -133,6 +133,10 @@
       })
       .catch(function () { btn.disabled = false; renderCheckout(); fail('Немає зв\'язку. Перевір інтернет і спробуй ще раз.'); });
   });
+
+  // Back from the payment page: the browser may restore this page as it was, with the pay button still
+  // disabled ("Переходимо до оплати…"). Bring it back to life and refresh prices.
+  window.addEventListener('pageshow', function (ev) { if (ev.persisted && data) { if (!$('#checkout').hidden) renderCheckout(); load(); } });
 
   function load() {
     return fetch('/api/events/' + encodeURIComponent(slug), { cache: 'no-store' })
