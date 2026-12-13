@@ -140,7 +140,7 @@
           '<td><span class="ev ev-' + esc(e.name) + '">' + esc(EV[e.name] || e.name) + '</span></td>' +
           '<td><span class="badge ch-' + esc(e.source) + '">' + esc(srcLabel(e.source)) + '</span>' + (e.content ? '<div class="small muted">' + esc(creativeName(e.source, e.content)) + '</div>' : '') + '</td>' +
           '<td class="small">' + esc(e.browser || '—') + '<div class="muted">' + (e.device === 'mobile' ? 'телефон' : e.device === 'desktop' ? "комп'ютер" : '') + '</div></td>' +
-          '<td class="mono small muted">' + esc(e.visitor ? e.visitor.slice(0, 6) : '—') + '</td><td class="small">' + esc(d.join(' · ')) + '</td></tr>';
+          '<td class="small">' + (e.email ? esc(e.email) + '<div class="mono muted">' + esc(e.visitor ? e.visitor.slice(0, 6) : '') + '</div>' : '<span class="mono muted">' + esc(e.visitor ? e.visitor.slice(0, 6) : '—') + '</span>') + '</td><td class="small">' + esc(d.join(' · ')) + '</td></tr>';
       }).join('') || '<tr><td colspan="6" class="muted">Подій ще немає. Відкрий сторінку події, і перша з\'явиться тут.</td></tr>';
     });
   }

@@ -69,6 +69,10 @@ export const funnel = async (eventId: number, since: Date | null): Promise<{ tot
 
 /** Latest events for the live log in the admin. */
 export const latestEvents = async (eventId: number, name: string | null, limit = 150) => (await pool.query(
-  `SELECT a.id, a.name, a.created_at, a.visitor, a.source, a.content, a.link, a.browser, a.device, a.props, l.name AS link_name
+  `SELECT a.id, a.name, a.created_at, a.visitor, a.source, a.content, a.link, a.browser, a.device, a.props, l.name AS link_name,
+          COALESCE(oe.email, ov.email) AS email
      FROM analytics_events a LEFT JOIN links l ON l.slug = a.link
+     -- The person's email once they typed it and went to pay (any order status), for every event from that browser.
+     LEFT JOIN orders oe ON oe.id = a.order_id
+     LEFT JOIN LATERAL (SELECT email FROM orders o WHERE a.visitor IS NOT NULL AND o.visitor = a.visitor ORDER BY o.created_at DESC LIMIT 1) ov ON true
     WHERE a.event_id = $1 AND ($2::text IS NULL OR a.name = $2) ORDER BY a.id DESC LIMIT $3`, [eventId, name, limit])).rows;
