@@ -80,3 +80,4 @@ th{color:var(--mute);font-weight:500}td.n,th.n{text-align:right;font-variant-num
 .pin span{display:block;width:26px;height:26px;border-radius:50%;background:var(--glow);border:5px solid #061316;box-sizing:border-box;box-shadow:0 0 0 3px var(--glow),0 0 22px rgba(156,242,255,.7)}
 .leaflet-tooltip.pintip{background:#061316;color:var(--ink);border:1.5px solid var(--glow);border-radius:10px;font:600 14px Inter,sans-serif;padding:6px 10px;box-shadow:0 0 16px rgba(156,242,255,.35)}
 .leaflet-tooltip.pintip::before{display:none}
+.maplink{border-color:var(--glow);color:var(--ink)}.maplink svg{color:var(--glow)}.maplink:hover{background:rgba(156,242,255,.08)}@media(max-width:600px){.maplink{width:100%}}
