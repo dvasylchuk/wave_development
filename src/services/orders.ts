@@ -6,6 +6,7 @@ import { alert } from '../lib/alert';
 import { orderCode, ticketCode, token } from '../lib/codes';
 import { logEvent } from '../lib/log';
 import { trackOrder } from './analytics';
+import { cardDetails } from '../domain/payment';
 import * as mono from '../lib/monobank';
 import { sendTicketsMail } from './mails';
 
@@ -188,7 +189,13 @@ export const syncInvoice = async (invoiceId: string, verified = true): Promise<m
   await pool.query('INSERT INTO payment_events (order_id, invoice_id, status, verified) VALUES ($1, $2, $3, $4)', [o?.id ?? null, invoiceId, st.status, verified]);
   logEvent('invoice_status', { order: o ? await codeOf(o.id) : null, status: st.status, known: Boolean(o) });
   if (!o) return st.status;
-  await pool.query('UPDATE orders SET synced_at = now() WHERE id = $1', [o.id]);
+  const card = cardDetails(st);
+  await pool.query(`UPDATE orders SET synced_at = now(), card_mask = COALESCE($2, card_mask), card_last4 = COALESCE($3, card_last4),
+      card_system = COALESCE($4, card_system), pay_method = COALESCE($5, pay_method), card_bank = COALESCE($6, card_bank),
+      card_country = COALESCE($7, card_country), fail_reason = COALESCE($8, fail_reason),
+      payment_info = COALESCE(payment_info, '{}'::jsonb) || COALESCE($9::jsonb, '{}'::jsonb) WHERE id = $1`,
+    [o.id, card.mask, card.last4, card.system, card.method, card.bank, card.country,
+      typeof st.failureReason === 'string' ? st.failureReason.slice(0, 200) : null, card.info ? JSON.stringify(card.info) : null]);
   if (st.status === 'success') {
     if (st.amount !== o.total_uah * 100) {
       // Money taken but not the amount we asked for: park it for a human, the sweep leaves 'review' alone.
@@ -279,7 +286,16 @@ export const sweep = async (): Promise<void> => {
   } finally { sweeping = false; }
 };
 
+/** Orders paid before card details were kept: ask monobank once, so the admin shows the card for them too. */
+export const backfillCards = async (): Promise<void> => {
+  const r = await pool.query<{ invoice_id: string }>(`SELECT invoice_id FROM orders
+    WHERE provider = 'monobank' AND invoice_id IS NOT NULL AND card_last4 IS NULL AND status IN ('paid', 'refunded', 'review')
+    ORDER BY created_at DESC LIMIT 100`);
+  for (const o of r.rows) await syncInvoice(o.invoice_id).catch((e) => console.error('backfill', (e as Error).message));
+};
+
 export const startSweeper = () => {
   const run = () => { sweep().catch((e) => console.error('sweep failed', e)); };
+  setTimeout(() => { backfillCards().catch((e) => console.error('backfill failed', e)); }, 15_000).unref();
   setInterval(run, 60_000).unref();
 };

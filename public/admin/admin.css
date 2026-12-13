@@ -40,3 +40,11 @@ tr.pick{cursor:pointer}tr.pick:hover td{background:rgba(156,242,255,.05)}tr.pick
 .ev{font-size:13px;white-space:nowrap}.ev-order_paid{color:var(--ok);font-weight:600}.ev-payment_failed{color:var(--bad)}.ev-order_created{color:var(--glow)}
 .badge.ch-facebook,.badge.ch-google{color:#c9d6ff;border-color:#c9d6ff}.badge.ch-direct{color:var(--mute)}
 @media(max-width:700px){#tabs{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#tabs button{flex:none}}
+tr.orow{cursor:pointer}tr.orow:hover td,tr.orow.open td{background:rgba(156,242,255,.05)}
+tr.odetail td{background:rgba(156,242,255,.04);padding:14px}
+tr.odetail dl{display:grid;gap:10px 20px;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));margin:0}
+tr.odetail dt{font-size:12px;color:var(--mute)}tr.odetail dd{margin:2px 0 0;font-size:14px;word-break:break-word}
+.badge.review{color:#FFD36B;border-color:#FFD36B}
+td.pay{min-width:150px;max-width:190px}td.pay .mono{white-space:nowrap}
+.top.wrap,main.wrap.view{max-width:1480px;padding-left:max(3vw,16px);padding-right:max(3vw,16px)}
+td.wrapc{white-space:normal;min-width:120px;max-width:220px}td.acts{min-width:110px;max-width:150px}

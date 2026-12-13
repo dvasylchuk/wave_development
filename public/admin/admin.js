@@ -162,19 +162,65 @@
   $('#anname').addEventListener('change', loadLog);
 
   // ── Замовлення ──
+  var METHOD = { pan: 'картка', direct: 'картка', apple: 'Apple Pay', google: 'Google Pay', monobank: 'monobank', wallet: 'збережена картка' };
+  var SYSTEM = { visa: 'Visa', mastercard: 'Mastercard', prostir: 'Простір' };
+  var COUNTRY = { '804': 'Україна', '616': 'Польща', '276': 'Німеччина', '840': 'США', '826': 'Велика Британія' };
+  var fmtDT = function (d) { return d ? new Date(d).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'; };
+  // The creative as named in the admin when the order came through our link, else the tag as it came.
+  var orderCreative = function (o) { return o.source_last && o.link_name && o.src !== 'direct' ? o.link_name : o.src_content; };
+  var BANKF = { approvalCode: 'Код авторизації', rrn: 'RRN', tranId: 'ID транзакції', terminal: 'Термінал', fee: 'Комісія банку', agentFee: 'Комісія агента',
+    finalAmount: 'Сума списання', amount: 'Сума рахунку', ccy: 'Валюта', createdDate: 'Рахунок створено', modifiedDate: 'Остання зміна', status: 'Статус у банку', errCode: 'Код помилки', failureReason: 'Причина відмови' };
+  var bankVal = function (k, v) { return /fee|amount|Amount/i.test(k) && typeof v === 'number' ? uah(v / 100) : k === 'ccy' && v === 980 ? 'UAH' : /Date$/.test(k) ? fmtDT(v) : String(v); };
+  var ordersById = {};
+  function payCell(o) {
+    if (o.card_last4) {
+      return '<span class="mono">' + esc(o.card_mask || '•• ' + o.card_last4) + '</span><div class="small">' + esc(SYSTEM[o.card_system] || o.card_system || '') + '</div>' +
+        '<div class="small muted">' + esc([METHOD[o.pay_method] || o.pay_method, o.card_bank].filter(Boolean).join(' · ')) + '</div>';
+    }
+    if (o.fail_reason) return '<span class="small err">' + esc(o.fail_reason) + '</span>';
+    return '<span class="muted small">' + (o.provider === 'fake' ? 'тест' : '—') + '</span>';
+  }
+  function detailRow(o) {
+    var f = [['Створено', fmtDT(o.created_at)], ['Оплачено', fmtDT(o.paid_at)], o.refunded_at ? ['Повернено', fmtDT(o.refunded_at)] : null,
+      ['Канал (utm_source)', srcLabel(o.src)], ['Креатив (ad name)', orderCreative(o) || '—'], ['utm_content', o.src_content || '—'], ['Кампанія', o.src_campaign || '—'],
+      ['Посилання', o.source_last ? '/go/' + o.source_last : '—'], ['Перший дотик', o.first_link_name || o.source_first || '—'],
+      ['Браузер', (o.browser || '—') + (o.device ? ', ' + (o.device === 'mobile' ? 'телефон' : "комп'ютер") : '')],
+      ['Картка', o.card_mask || (o.card_last4 ? '•• ' + o.card_last4 : '—')], ['Платіжна система', SYSTEM[o.card_system] || o.card_system || '—'], ['Спосіб оплати', METHOD[o.pay_method] || o.pay_method || '—'],
+      ['Банк картки', o.card_bank || '—'], ['Країна картки', COUNTRY[o.card_country] || o.card_country || '—'],
+      o.fail_reason ? ['Чому не пройшла', o.fail_reason] : null, ['Рахунок monobank', o.invoice_id || '—'],
+      o.mail_error ? ['Лист: помилка', o.mail_error] : null, o.heard ? ['Звідки дізнався (старе)', o.heard] : null].filter(Boolean);
+    // Everything else monobank said about the payment.
+    var pi = o.payment_info || {};
+    Object.keys(BANKF).forEach(function (k) { if (pi[k] != null && pi[k] !== '' && !(k === 'failureReason' && o.fail_reason)) f.push([BANKF[k], bankVal(k, pi[k])]); });
+    Object.keys(pi).forEach(function (k) { if (!BANKF[k] && ['maskedPan', 'bank', 'country', 'paymentSystem', 'paymentMethod'].indexOf(k) < 0) f.push([k, String(pi[k])]); });
+    return '<tr class="odetail"><td colspan="6"><dl>' + f.map(function (x) { return '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl></td></tr>';
+  }
   function loadOrders() {
     var q = new URLSearchParams({ q: $('#oq').value.trim(), status: $('#ost').value });
     if (evId) q.set('event', evId);
     api('/api/admin/orders?' + q).then(function (j) {
+      ordersById = {};
       $('#orders').innerHTML = j.orders.map(function (o) {
+        ordersById[o.id] = o;
         var mail = o.status !== 'paid' ? '' : o.mail_sent_at ? '<span class="ok">надіслано</span>' : '<span class="err" title="' + esc(o.mail_error) + '">не надіслано</span>';
         var act = o.status === 'paid' ? '<button class="link" data-resend="' + o.id + '">Надіслати ще раз</button>' + (me.role === 'owner' ? ' · <button class="link" data-refund="' + o.id + '" data-code="' + esc(o.code) + '" data-sum="' + o.total_uah + '">Повернути</button>' : '') : '';
-        return '<tr><td>' + new Date(o.created_at).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '</td><td class="mono">' + esc(o.code) +
-          '</td><td><span class="badge ' + o.status + '">' + (STATUS[o.status] || o.status) + '</span></td><td>' + esc(o.name) + '<div class="small muted">' + esc(o.email) + ' · ' + esc(o.phone) + '</div></td><td>' + esc(o.items) +
-          (o.checked_in ? '<div class="small ok">пройшли: ' + o.checked_in + '</div>' : '') + '</td><td class="n">' + uah(o.total_uah) + '</td><td class="mono small">' + esc(o.source_last || '—') + (o.heard ? '<div class="muted">' + esc(o.heard) + '</div>' : '') + '</td><td>' + mail + '</td><td>' + act + '</td></tr>';
-      }).join('') || '<tr><td colspan="9" class="muted">Замовлень немає</td></tr>';
+        var cr = orderCreative(o);
+        return '<tr class="orow" data-oid="' + o.id + '"><td><span class="mono">' + esc(o.code) + '</span> <span class="badge ' + o.status + '">' + (STATUS[o.status] || o.status) + '</span>' +
+          '<div class="small muted">' + new Date(o.created_at).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + '</div>' + (mail ? '<div class="small">лист ' + mail + '</div>' : '') + '</td>' +
+          '<td>' + esc(o.name) + '<div class="small muted">' + esc(o.email) + '</div><div class="small muted">' + esc(o.phone) + '</div></td>' +
+          '<td class="wrapc">' + esc(o.items) + '<div><b>' + uah(o.total_uah) + '</b></div>' + (o.checked_in ? '<div class="small ok">пройшли: ' + o.checked_in + '</div>' : '') + '</td>' +
+          '<td class="wrapc"><span class="badge ch-' + esc(o.src) + '">' + esc(srcLabel(o.src)) + '</span>' + (cr ? '<div class="small">' + esc(cr) + '</div>' : '') + (o.src_campaign ? '<div class="small muted mono">' + esc(o.src_campaign) + '</div>' : '') + '</td>' +
+          '<td class="pay">' + payCell(o) + '</td><td class="wrapc acts">' + act + '</td></tr>';
+      }).join('') || '<tr><td colspan="6" class="muted">Замовлень немає</td></tr>';
     });
   }
+  $('#orders').addEventListener('click', function (e) {
+    if (e.target.closest('button, a')) return;
+    var tr = e.target.closest('tr.orow'); if (!tr) return;
+    var next = tr.nextElementSibling;
+    if (next && next.classList.contains('odetail')) { next.remove(); tr.classList.remove('open'); return; }
+    tr.insertAdjacentHTML('afterend', detailRow(ordersById[tr.dataset.oid])); tr.classList.add('open');
+  });
   $('#ofind').addEventListener('submit', function (e) { e.preventDefault(); loadOrders(); });
   $('#orders').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;

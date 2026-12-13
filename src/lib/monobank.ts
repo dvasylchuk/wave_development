@@ -29,6 +29,8 @@ const call = async <T>(path: string, init: { method?: 'GET' | 'POST'; body?: unk
   return data as T;
 };
 
+import type { InvoiceAnswer } from '../domain/payment';
+
 export type InvoiceStatus = 'created' | 'processing' | 'hold' | 'success' | 'failure' | 'reversed' | 'expired';
 
 export const createInvoice = async (o: {
@@ -48,7 +50,7 @@ export const createInvoice = async (o: {
 };
 
 export const invoiceStatus = (invoiceId: string) =>
-  call<{ invoiceId: string; status: InvoiceStatus; amount: number; reference?: string }>(`/api/merchant/invoice/status?invoiceId=${encodeURIComponent(invoiceId)}`);
+  call<InvoiceAnswer & { invoiceId: string; status: InvoiceStatus; amount: number; reference?: string }>(`/api/merchant/invoice/status?invoiceId=${encodeURIComponent(invoiceId)}`);
 
 /** Full refund of a successful payment. */
 export const cancelInvoice = (invoiceId: string, extRef: string) =>
