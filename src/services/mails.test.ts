@@ -22,6 +22,7 @@ describe('лист з квитками', async () => {
     expect(m.html).toContain('https://wavetickets.store/img/poster.jpg');
     expect(m.html).toContain('https://wavetickets.store/t/tok_abcdefghijklmnopqrstuv');
     expect(m.text).toContain('18 грудня, 18:00');
+    expect(m.html).not.toContain('Алкоголь');
   });
 
   it('повернений квиток у лист не потрапляє', () => {

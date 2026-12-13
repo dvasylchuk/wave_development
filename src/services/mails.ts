@@ -47,7 +47,7 @@ export const mapUrl = (e: OrderView['event']) => e.map_url || `https://www.googl
 
 /**
  * The tickets email, dark like the poster: poster, big date and time, place with a map button, one QR card per
- * entry (a trio is three cards), add-to-calendar, how to get in. Table layout and inline styles for email clients;
+ * entry (a trio is three cards), add-to-calendar, how to get in. The event note (bar, age) stays on the page only. Table layout and inline styles for email clients;
  * QR images are served by us (/qr/<code>.png) so the email stays small.
  */
 export const ticketsMail = (o: OrderView) => {
@@ -107,7 +107,7 @@ export const ticketsMail = (o: OrderView) => {
   <tr><td style="background:#0B2327;border:1px solid #1d4048;border-radius:16px;padding:16px 18px;font-size:14px;line-height:1.55;color:#F1FFFF">
     <b>Як пройти</b><br>
     Покажи QR на вході з екрана телефона, можна й роздрукований. Кожен QR пропускає одну людину і лише один раз.${valid.length > 1 ? ' Друзям перешли їхні QR або посилання на квиток: кожен може пройти сам.' : ''}<br>
-    Не публікуй QR у соцмережах.${e.notes ? `<br>${esc(e.notes)}` : ''}
+    Не публікуй QR у соцмережах.
   </td></tr>
   <tr><td style="font-size:12px;line-height:1.5;color:#9DBFC4;padding-top:18px">
     Замовлення ${o.code} · ${o.total_uah} грн. Квиток завжди відкривається за посиланням: <a href="${url}" style="color:#9CF2FF">${url.replace(/^https?:\/\//, '')}</a><br>
@@ -120,7 +120,7 @@ export const ticketsMail = (o: OrderView) => {
     `Квиток (QR): ${url}`,
     ...valid.map((t, i) => `${valid.length > 1 ? `${i + 1} з ${valid.length}` : 'Вхід'}: ${t.code} (${t.type})`), '',
     'Покажи QR на вході. Кожен QR пропускає одну людину і лише один раз.',
-    e.notes, '', `Замовлення ${o.code}, ${o.total_uah} грн. Питання: ${config.CONTACT_TELEGRAM} або ${config.CONTACT_EMAIL}.`,
+    '', `Замовлення ${o.code}, ${o.total_uah} грн. Питання: ${config.CONTACT_TELEGRAM} або ${config.CONTACT_EMAIL}.`,
   ].filter((l) => l !== undefined).join('\n');
   return { subject: `Квиток: ${e.title}, ${date} о ${time}`, html, text };
 };
