@@ -10,7 +10,7 @@
    - `OWNER_EMAIL`, `OWNER_PASSWORD` — твій вхід в адмінку (пароль від 10 символів).
    - `MONOBANK_TOKEN` — токен еквайрингу ФОП: web.monobank.ua → Еквайринг → Налаштування → Токен (або тестовий з api.monobank.ua для перевірки).
    - `RESEND_API_KEY` — resend.com → API Keys (після підтвердження домену, див. нижче).
-   - `SELLER_NAME`, `SELLER_TAX_ID`, `SELLER_ADDRESS` — дані ФОП для оферти й футера.
+   - `SELLER_NAME` — «ФОП Прізвище Ім'я По батькові» для оферти й футера. За бажанням `SELLER_TAX_ID` і `SELLER_ADDRESS`: якщо порожні, на сторінках їх немає.
    - За бажанням: `ALERT_TELEGRAM_BOT_TOKEN` і `ALERT_TELEGRAM_CHAT_ID` — сповіщення про збої в Telegram.
 3. Deploy. Потім у Shell сервісу один раз: `npm run seed` — створить подію «Wave 18.12» (чернетка) і посилання.
 

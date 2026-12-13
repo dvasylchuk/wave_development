@@ -30,8 +30,9 @@ const Env = z.object({
   ALERT_EMAIL: z.string().email().optional(),
   /** Seller identification for the offer and footer (law requires it; shown small). */
   SELLER_NAME: z.string().default('ФОП [ПІБ]'),
-  SELLER_TAX_ID: z.string().default('[РНОКПП]'),
-  SELLER_ADDRESS: z.string().default('[адреса для звернень]'),
+  /** Optional: when empty, the legal pages leave these parts out. */
+  SELLER_TAX_ID: z.string().default(''),
+  SELLER_ADDRESS: z.string().default(''),
   CONTACT_EMAIL: z.string().default('hello@wavetickets.store'),
   CONTACT_TELEGRAM: z.string().default('@nextwave_party'),
   /** How long seats are held while the buyer pays. */

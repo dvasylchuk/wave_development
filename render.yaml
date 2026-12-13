@@ -40,9 +40,5 @@ services:
         sync: false
       - key: SELLER_NAME
         sync: false          # ФОП Прізвище Ім'я По батькові
-      - key: SELLER_TAX_ID
-        sync: false
-      - key: SELLER_ADDRESS
-        sync: false
       - key: CONTACT_EMAIL
         value: hello@wavetickets.store
