@@ -206,11 +206,18 @@ admin.get('/api/admin/orders', wrap(async (req, res) => {
   const eventId = Number(req.query.event) || null;
   const q = typeof req.query.q === 'string' && req.query.q.trim() ? '%' + req.query.q.trim().replace(/[\\%_]/g, (c) => '\\' + c) + '%' : null;
   const status = typeof req.query.status === 'string' && ['pending', 'paid', 'failed', 'expired', 'refunded'].includes(req.query.status) ? req.query.status : null;
-  const r = await pool.query(`SELECT o.id, o.code, o.status, o.name, o.email, o.phone, o.total_uah, o.created_at, o.paid_at, o.source_last, o.source_first, o.heard,
-      o.browser, o.mail_sent_at, o.mail_error, e.title AS event,
+  const r = await pool.query(`SELECT o.id, o.code, o.status, o.name, o.email, o.phone, o.total_uah, o.created_at, o.paid_at, o.refunded_at, o.source_last, o.source_first, o.heard,
+      o.browser, o.device, o.mail_sent_at, o.mail_error, o.invoice_id, o.provider, e.title AS event,
+      o.card_mask, o.card_last4, o.card_system, o.pay_method, o.card_bank, o.card_country, o.fail_reason, o.payment_info,
+      -- Source as the funnel saw it (creative, UTM or referrer); older orders fall back to their link.
+      COALESCE(a.source, CASE WHEN l.channel IS NOT NULL THEN l.channel WHEN l.slug IS NOT NULL THEN 'other' ELSE 'direct' END) AS src,
+      COALESCE(a.content, l.utm_content, l.slug) AS src_content, a.campaign AS src_campaign, l.name AS link_name, lf.name AS first_link_name,
       (SELECT string_agg(t.name || ' × ' || i.qty, ', ') FROM order_items i JOIN ticket_types t ON t.id = i.ticket_type_id WHERE i.order_id = o.id) AS items,
       (SELECT COUNT(*) FROM tickets k WHERE k.order_id = o.id AND k.checked_in_at IS NOT NULL)::int AS checked_in
     FROM orders o JOIN events e ON e.id = o.event_id
+    LEFT JOIN links l ON l.slug = o.source_last
+    LEFT JOIN links lf ON lf.slug = o.source_first
+    LEFT JOIN LATERAL (SELECT source, content, campaign FROM analytics_events x WHERE x.order_id = o.id ORDER BY x.id LIMIT 1) a ON true
     WHERE ($1::int IS NULL OR o.event_id = $1) AND ($3::text IS NULL OR o.status = $3)
       AND ($2::text IS NULL OR o.name ILIKE $2 OR o.email ILIKE $2 OR o.phone ILIKE $2 OR o.code ILIKE $2)
     ORDER BY o.created_at DESC LIMIT 500`, [eventId, q, status]);
@@ -269,9 +276,14 @@ admin.get('/api/admin/events/:id/stats', wrap(async (req, res) => { res.json(awa
 const csvCell = (v: unknown) => { const s = v === null || v === undefined ? '' : v instanceof Date ? v.toISOString() : String(v); return `"${s.replace(/^([=+\-@\t\r])/, "'$1").replace(/"/g, '""')}"`; };
 admin.get('/api/admin/events/:id/orders.csv', wrap(async (req, res) => {
   const r = await pool.query(`SELECT o.code, o.status, o.created_at, o.paid_at, o.name, o.email, o.phone, o.total_uah, o.source_last, o.source_first, o.heard, o.browser, o.device,
+      o.card_mask, o.card_system, o.pay_method, o.card_bank, o.card_country, o.fail_reason, o.payment_info->>'approvalCode' AS approval_code, o.payment_info->>'rrn' AS rrn, o.payment_info->>'tranId' AS tran_id, a.source AS utm_source, a.content AS ad_name, a.campaign AS utm_campaign, l.name AS link_name,
       (SELECT string_agg(t.name || ' x ' || i.qty, ', ') FROM order_items i JOIN ticket_types t ON t.id = i.ticket_type_id WHERE i.order_id = o.id) AS items
-    FROM orders o WHERE o.event_id = $1 ORDER BY o.created_at`, [Number(req.params.id)]);
-  const cols = ['code', 'status', 'created_at', 'paid_at', 'name', 'email', 'phone', 'total_uah', 'items', 'source_last', 'source_first', 'heard', 'browser', 'device'];
+    FROM orders o
+    LEFT JOIN links l ON l.slug = o.source_last
+    LEFT JOIN LATERAL (SELECT source, content, campaign FROM analytics_events x WHERE x.order_id = o.id ORDER BY x.id LIMIT 1) a ON true
+    WHERE o.event_id = $1 ORDER BY o.created_at`, [Number(req.params.id)]);
+  const cols = ['code', 'status', 'created_at', 'paid_at', 'name', 'email', 'phone', 'total_uah', 'items', 'utm_source', 'ad_name', 'utm_campaign', 'link_name', 'source_last', 'source_first', 'heard',
+    'browser', 'device', 'card_mask', 'card_system', 'pay_method', 'card_bank', 'card_country', 'approval_code', 'rrn', 'tran_id', 'fail_reason'];
   res.type('text/csv; charset=utf-8').set('Content-Disposition', 'attachment; filename="orders.csv"')
     .send('﻿' + [cols.join(','), ...r.rows.map((row) => cols.map((c) => csvCell(row[c])).join(','))].join('\n'));
 }));
