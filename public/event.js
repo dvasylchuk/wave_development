@@ -22,7 +22,9 @@
     $('#poster').src = e.poster || '/img/poster.webp';
     var map = e.mapUrl || ('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(e.venue + ', ' + e.address));
     $('#maplink').href = map;
-    $('#seller').textContent = data.seller.contact; // the seller's legal name is in the offer and contacts pages
+    // The seller's legal name is in the offer and contacts pages; here only how to reach us.
+    var sel = $('#seller'); sel.textContent = data.seller.contact;
+    if (data.seller.email) { sel.appendChild(document.createTextNode(' · ')); sel.appendChild(el('a', { href: 'mailto:' + data.seller.email }, data.seller.email)); }
     var list = items();
     if (!list.find(function (i) { return i.id === st.typeId; })) { st.typeId = list.length ? list[0].id : null; st.qty = 1; }
     var tiers = $('#tiers'); tiers.textContent = '';
