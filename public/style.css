@@ -68,3 +68,4 @@ th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);white
 th{color:var(--mute);font-weight:500}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:12px 16px;border-radius:12px;z-index:50;max-width:90vw}
 @media(max-width:600px){table{font-size:13px}th,td{padding:8px 5px}.buybar .sum{font-size:19px}}
+.mapimg{display:block;margin-top:18px;border-radius:16px;overflow:hidden;border:1px solid var(--line)}.mapimg img{display:block;width:100%;height:auto}
