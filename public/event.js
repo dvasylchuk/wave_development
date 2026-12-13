@@ -2,7 +2,8 @@
   var $ = function (s) { return document.querySelector(s); };
   var uah = function (n) { return n.toLocaleString('uk-UA') + ' ₴'; };
   var slug = location.pathname.split('/')[2] || '';
-  var data = null, st = { typeId: null, qty: 1 };
+  var data = null, st = { typeId: null, qty: 1 }, viewed = false;
+  var track = function (name, props) { if (window.waveTrack) window.waveTrack(name, slug, props); };
 
   var show = function (id) { ['loading', 'event', 'checkout', 'missing'].forEach(function (x) { $('#' + x).hidden = x !== id; }); $('#buybar').hidden = id !== 'event' || !current(); document.body.classList.toggle('hasbar', !$('#buybar').hidden); $('#foot').hidden = id === 'loading'; window.scrollTo(0, 0); };
   var items = function () { var o = data.offer; return (o.wave ? [o.wave] : []).concat(o.extras); };
@@ -31,7 +32,7 @@
       if (i.low) n.appendChild(el('span', { class: 'hot' }, 'залишилось мало'));
       b.appendChild(n); b.appendChild(el('div', { class: 'price' }, uah(i.price)));
       b.appendChild(el('div', { class: 'note' }, i.info || (i.people > 1 ? 'Вхід для ' + i.people + ' людей' : 'Вхід для однієї людини')));
-      b.onclick = function () { st.typeId = i.id; st.qty = 1; renderEvent(); };
+      b.onclick = function () { if (st.typeId !== i.id) track('ticket_select', { type: i.name, price: i.price }); st.typeId = i.id; st.qty = 1; renderEvent(); };
       tiers.appendChild(b);
     });
     var lad = $('#ladder'); lad.textContent = '';
@@ -63,7 +64,7 @@
 
   $('#minus').onclick = function () { st.qty = Math.max(1, st.qty - 1); renderEvent(); };
   $('#plus').onclick = function () { var c = current(); st.qty = Math.min(c ? c.max : 1, st.qty + 1); renderEvent(); };
-  $('#buy').onclick = function () { renderCheckout(); show('checkout'); try { history.pushState({ step: 'checkout' }, ''); } catch (e) { /* ignore */ } };
+  $('#buy').onclick = function () { var c = current(); if (c) track('checkout_open', { type: c.name, qty: st.qty, sum: c.price * st.qty }); renderCheckout(); show('checkout'); try { history.pushState({ step: 'checkout' }, ''); } catch (e) { /* ignore */ } };
   $('#back').onclick = function () { history.back(); };
   window.addEventListener('popstate', function () { show(history.state && history.state.step === 'checkout' ? 'checkout' : 'event'); });
 
@@ -97,7 +98,10 @@
   function load() {
     return fetch('/api/events/' + encodeURIComponent(slug), { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-      .then(function (j) { data = j; renderEvent(); if ($('#loading').hidden === false) show('event'); })
+      .then(function (j) {
+        data = j; renderEvent(); if ($('#loading').hidden === false) show('event');
+        if (!viewed) { viewed = true; var w = j.offer.wave; track('page_view', { wave: w ? w.name : null, price: w ? w.price : null }); }
+      })
       .catch(function () { if (!data) show('missing'); });
   }
   load();

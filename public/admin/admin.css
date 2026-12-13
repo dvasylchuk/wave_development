@@ -31,3 +31,12 @@ td.url{word-break:break-all;white-space:normal;min-width:16em}
 .url-in{display:none;color:var(--glow);word-break:break-all;margin-top:6px}
 @media(max-width:700px){#t-links th:nth-child(3),#t-links td.url{display:none}.url-in{display:block}}
 table.mini{font-size:14px}table.mini th,table.mini td{padding:8px 4px}
+.funnel{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.funnel .step{display:grid;gap:4px;padding:14px}
+.funnel .step b{font-family:Unbounded,sans-serif;font-size:clamp(20px,2.4vw,26px);font-weight:600;white-space:nowrap}
+.funnel .step i{display:block;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--glow),#2a8fa0)}
+table.fun td,table.fun th{white-space:nowrap}
+tr.pick{cursor:pointer}tr.pick:hover td{background:rgba(156,242,255,.05)}tr.pick.on td{background:rgba(156,242,255,.1)}
+.ev{font-size:13px;white-space:nowrap}.ev-order_paid{color:var(--ok);font-weight:600}.ev-payment_failed{color:var(--bad)}.ev-order_created{color:var(--glow)}
+.badge.ch-facebook,.badge.ch-google{color:#c9d6ff;border-color:#c9d6ff}.badge.ch-direct{color:var(--mute)}
+@media(max-width:700px){#tabs{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#tabs button{flex:none}}

@@ -23,7 +23,7 @@
     <b class="disp glow" style="font-size:22px">wave</b>
     <select id="evsel" aria-label="Подія"></select>
     <nav id="tabs">
-      <button data-t="stats" class="on">Продажі</button><button data-t="orders">Замовлення</button><button data-t="links">Посилання</button><button data-t="event">Подія</button><button data-t="team">Команда</button>
+      <button data-t="stats" class="on">Продажі</button><button data-t="analytics">Аналітика</button><button data-t="orders">Замовлення</button><button data-t="links">Посилання</button><button data-t="event">Подія</button><button data-t="team">Команда</button>
     </nav>
     <span class="muted small" id="me"></span><button class="btn ghost small" id="logout">Вийти</button>
   </header>
@@ -42,6 +42,19 @@
         </div>
       </div>
       <p><a class="btn ghost small" id="csv">Експорт замовлень CSV</a></p>
+    </section>
+
+    <section id="t-analytics" hidden>
+      <div class="row"><div class="chips" id="anper" role="group" aria-label="Період"><button type="button" data-d="today" aria-pressed="false">Сьогодні</button><button type="button" data-d="7" aria-pressed="false">7 днів</button><button type="button" data-d="30" aria-pressed="false">30 днів</button><button type="button" data-d="" class="on" aria-pressed="true">Увесь час</button></div></div>
+      <div class="funnel" id="funnel"></div>
+      <p class="muted small">Кожна людина (браузер) рахується один раз, на найдальшому кроці, до якого дійшла. Джерело — останнє, з якого вона прийшла: креатив з адмінки, UTM-мітки або сайт, звідки перейшла.</p>
+      <div class="panel" style="margin-top:16px"><h3>Канали</h3><p class="muted small">Натисни на канал, щоб побачити лише його креативи.</p>
+        <div class="scroll"><table class="fun"><thead><tr><th>Канал</th><th class="n">Зайшли</th><th class="n">Вибрали квиток</th><th class="n">Оформлення</th><th class="n">До оплати</th><th class="n">Оплатили</th><th class="n">Конверсія</th><th class="n">Виручка</th></tr></thead><tbody id="anch"></tbody></table></div></div>
+      <div class="panel" style="margin-top:16px"><h3 id="ancrh">Креативи</h3>
+        <div class="scroll"><table class="fun"><thead><tr><th>Креатив</th><th class="n">Зайшли</th><th class="n">Вибрали квиток</th><th class="n">Оформлення</th><th class="n">До оплати</th><th class="n">Оплатили</th><th class="n">Конверсія</th><th class="n">Виручка</th></tr></thead><tbody id="ancr"></tbody></table></div></div>
+      <div class="panel" style="margin-top:16px"><h3>Події наживо</h3>
+        <div class="row"><select id="anname"><option value="">Усі події</option></select><span class="muted small">Останні 150, оновлюються кожні 10 секунд.</span></div>
+        <div class="scroll"><table><thead><tr><th>Коли</th><th>Подія</th><th>Джерело</th><th>Браузер</th><th>Людина</th><th>Деталі</th></tr></thead><tbody id="anlog"></tbody></table></div></div>
     </section>
 
     <section id="t-orders" hidden>
