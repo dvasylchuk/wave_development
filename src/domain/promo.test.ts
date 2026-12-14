@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyPromo, checkPromo, normalizeCode, randomCode, type PromoRow } from './promo';
+import { applyPromo, checkPromo, normalizeCode, promoAllowed, randomCode, type PromoRow } from './promo';
 
 const p = (o: Partial<PromoRow> = {}): PromoRow => ({ id: 1, code: 'WAVE10', event_id: 1, kind: 'percent', value: 10, max_uses: null, valid_until: null, active: true, used: 0, ...o });
 const now = new Date('2026-12-14T12:00:00Z');
@@ -33,6 +33,11 @@ describe('промокоди', () => {
     expect(normalizeCode('КSЕ-2026')).toBe('KSE-2026');
     expect(normalizeCode('ab')).toBeNull();
     expect(normalizeCode('знижка')).toBeNull();
+  });
+
+  it('промокод діє на квитки хвиль, а не на «Квиток на трьох»', () => {
+    expect(promoAllowed('wave')).toBe(true);
+    expect(promoAllowed('extra')).toBe(false);
   });
 
   it('згенерований код без схожих символів', () => {

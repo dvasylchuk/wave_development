@@ -6,7 +6,7 @@ import { alert } from '../lib/alert';
 import { orderCode, ticketCode, token } from '../lib/codes';
 import { logEvent } from '../lib/log';
 import { trackOrder } from './analytics';
-import { applyPromo, checkPromo, normalizeCode, PROMO_MESSAGES, type PromoRow } from '../domain/promo';
+import { applyPromo, checkPromo, normalizeCode, promoAllowed, PROMO_MESSAGES, type PromoRow } from '../domain/promo';
 import { cardDetails } from '../domain/payment';
 import * as mono from '../lib/monobank';
 import { sendTicketsMail } from './mails';
@@ -91,6 +91,7 @@ export const quotePromo = async (eventSlug: string, rawCode: string, typeId: num
   const offer = await offerFor(event.id);
   const item = offer.wave?.id === typeId ? offer.wave : offer.extras.find((e) => e.id === typeId);
   if (!item) return { ok: false, error: REASONS.not_on_sale };
+  if (!promoAllowed(item.kind)) return { ok: false, error: PROMO_MESSAGES.not_for_type };
   const subtotal = item.price * Math.max(1, Math.min(qty, 10));
   return { ok: true, code, kind: promo.kind, value: promo.value, subtotal, ...applyPromo(subtotal, promo) };
 };
@@ -121,6 +122,7 @@ export const createOrder = async (input: OrderInput): Promise<CreateResult> => {
     const subtotal = chk.item.price * o.qty;
     // Promo: locked like the ticket types, so a single-use code can't be taken by two orders at once.
     let promo: PromoRow | null = null;
+    if (o.promo && !promoAllowed(chk.item.kind)) return { error: PROMO_MESSAGES.not_for_type, field: 'promo' };
     if (o.promo) {
       const code = normalizeCode(o.promo);
       promo = code ? await loadPromo(c, code, true) : null;
