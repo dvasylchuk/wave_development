@@ -94,7 +94,10 @@
   function renderCheckout() {
     var c = current(); if (!c) { show('event'); return; }
     // A promo was checked for another ticket or quantity: check it again for this order.
-    if (st.promo && (st.promo.typeId !== c.id || st.promo.qty !== st.qty)) { var again = st.promo.code; st.promo = null; applyPromo(again); }
+    if (c.promo !== false && st.promo && (st.promo.typeId !== c.id || st.promo.qty !== st.qty)) { var again = st.promo.code; st.promo = null; applyPromo(again); }
+    // No promo on extras (the ticket for three is already a deal): hide the field and drop a code applied to a wave.
+    $('#promobox').hidden = c.promo === false;
+    if (c.promo === false && st.promo) { st.promo = null; promoMsg(''); }
     var sub = c.price * st.qty, p = st.promo, total = p ? p.total : sub;
     var s = $('#summary'); s.textContent = '';
     var row = function (a, b, big, cls) { var d = el('div', { class: 'line' + (cls ? ' ' + cls : '') }); d.appendChild(el('span', null, a)); var v = el('b', big ? { class: 'disp', style: 'font-size:20px' } : null, b); d.appendChild(v); s.appendChild(d); };
@@ -150,7 +153,7 @@
     var btn = $('#pay'); btn.disabled = true; btn.textContent = 'Переходимо до оплати…';
     try { localStorage.setItem('wv_contact', JSON.stringify({ name: name, email: email, phone: phone })); } catch (e) { /* ignore */ }
     fetch('/api/orders', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
-      body: JSON.stringify({ eventSlug: slug, typeId: c.id, qty: st.qty, name: name, email: email, phone: phone, agree: true, promo: st.promo ? st.promo.code : ($('#promo').value.trim() || undefined),
+      body: JSON.stringify({ eventSlug: slug, typeId: c.id, qty: st.qty, name: name, email: email, phone: phone, agree: true, promo: current() && current().promo === false ? undefined : (st.promo ? st.promo.code : ($('#promo').value.trim() || undefined)),
         source: window.waveSource && window.waveSource(), visitor: window.waveVisitor && window.waveVisitor() }) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (x) {

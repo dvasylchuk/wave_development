@@ -3,7 +3,7 @@ export type PromoRow = {
   id: number; code: string; event_id: number | null; kind: 'percent' | 'amount'; value: number;
   max_uses: number | null; valid_until: Date | null; active: boolean; used: number;
 };
-export type PromoReason = 'not_found' | 'inactive' | 'expired' | 'used_up' | 'other_event';
+export type PromoReason = 'not_found' | 'inactive' | 'expired' | 'used_up' | 'other_event' | 'not_for_type';
 
 export const PROMO_MESSAGES: Record<PromoReason, string> = {
   not_found: 'Такого промокоду немає. Перевір, чи правильно введено.',
@@ -11,6 +11,7 @@ export const PROMO_MESSAGES: Record<PromoReason, string> = {
   expired: 'Термін дії промокоду минув.',
   used_up: 'Цей промокод уже використано.',
   other_event: 'Цей промокод діє на іншу подію.',
+  not_for_type: 'Промокод не діє на цей квиток: у нього вже акційна ціна.',
 };
 
 /** What people type: any case, spaces around, Cyrillic look-alikes of Latin letters. */
@@ -29,6 +30,9 @@ export const checkPromo = (p: PromoRow | null | undefined, eventId: number, now:
   if (p.max_uses !== null && p.used >= p.max_uses) return 'used_up';
   return null;
 };
+
+/** Promo codes are for wave tickets only; extras like the ticket for three already are a deal. */
+export const promoAllowed = (kind: 'wave' | 'extra'): boolean => kind === 'wave';
 
 /** Discount on the whole order, whole hryvnias, never more than the order itself. */
 export const applyPromo = (subtotal: number, p: Pick<PromoRow, 'kind' | 'value'>): { discount: number; total: number } => {
