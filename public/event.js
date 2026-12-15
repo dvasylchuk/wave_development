@@ -6,6 +6,9 @@
   var track = function (name, props) { if (window.waveTrack) window.waveTrack(name, slug, props); };
 
   var show = function (id) { ['loading', 'event', 'checkout', 'missing'].forEach(function (x) { $('#' + x).hidden = x !== id; }); $('#buybar').hidden = id !== 'event' || !current(); document.body.classList.toggle('hasbar', !$('#buybar').hidden); $('#foot').hidden = id === 'loading'; window.scrollTo(0, 0); };
+  // How many tickets each wave has in total (not what is left), for the wave cards. Display only: the API does not send totals.
+  var WAVE_TOTALS = { 'wave-1812': { 'Early Birds': 30, 'Хвиля 1': 40, 'Хвиля 2': 40, 'Last Call': 40 } };
+
   var items = function () { var o = data.offer; return (o.wave ? [o.wave] : []).concat(o.extras); };
   var current = function () { return data && items().find(function (i) { return i.id === st.typeId; }); };
 
@@ -39,7 +42,10 @@
       tiers.appendChild(b);
     });
     var lad = $('#ladder'); lad.textContent = '';
-    o.ladder.forEach(function (w) { var d = el('div', { class: w.state === 'now' ? 'now' : w.state === 'gone' ? 'gone' : '' }); d.appendChild(el('div', null, w.name)); d.appendChild(el('b', { class: 'mono' }, w.price + ' ₴')); lad.appendChild(d); });
+    o.ladder.forEach(function (w) { var d = el('div', { class: w.state === 'now' ? 'now' : w.state === 'gone' ? 'gone' : '' }); d.appendChild(el('div', null, w.name));
+      var row = el('div', { class: 'wrow' }); row.appendChild(el('b', { class: 'mono' }, w.price + ' ₴'));
+      var total = (WAVE_TOTALS[slug] || {})[w.name]; if (total) row.appendChild(el('span', { class: 'wqty' }, total + ' квитків'));
+      d.appendChild(row); lad.appendChild(d); });
     lad.hidden = o.ladder.length < 2;
     $('#soldout').hidden = list.length > 0 || !e.onSale ? list.length > 0 : false;
     if (!e.onSale) { $('#soldout').hidden = false; $('#soldout').textContent = 'Продаж квитків закрито.'; }
