@@ -2,7 +2,7 @@ import { pool } from './db';
 import { migrate } from './migrate';
 
 /**
- * First event: Next Wave Party 18.12.2026, Мала опера. Created as a draft; publish it from the admin.
+ * First event: Next Wave Party 18.12.2026, вул. Михайла Омеляновича-Павленка, 4/6. Created as a draft; publish it from the admin.
  * Totals are the seats LEFT on 12.12 (Early Birds 30 − 22 already sold earlier, trio 20 − 1). Adjust in the admin.
  * Idempotent: does nothing if the event already exists.
  */
@@ -13,9 +13,9 @@ const main = async () => {
   const brand = await pool.query<{ id: number }>("INSERT INTO brands (slug, name) VALUES ('next-wave-party', 'Next Wave Party') ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name RETURNING id");
   const ev = await pool.query<{ id: number }>(
     `INSERT INTO events (slug, brand_id, title, starts_at, venue, address, map_url, description, notes, poster_url, status, provider)
-     VALUES ('wave-1812', $1, 'Wave 18.12', '2026-12-18T18:00:00+02:00', 'Мала опера', 'вул. Дегтярівська, 5, Київ',
-       'https://www.google.com/maps/search/?api=1&query=' || 'Київська+мала+опера+Дегтярівська+5',
-       'Закриваємо семестр разом в історичній залі Малої опери: діджей-сет, коктейлі на барі й нагода побачитися з усіма не тільки в аудиторії та познайомитися з новими людьми.',
+     VALUES ('wave-1812', $1, 'Wave 18.12', '2026-12-18T18:00:00+02:00', 'вул. Михайла Омеляновича-Павленка, 4/6', 'Київ, Печерськ, м. Арсенальна',
+       'https://www.google.com/maps/search/?api=1&query=50.439493,30.547957',
+       'Закриваємо семестр разом: діджей-сет, коктейлі на барі й нагода побачитися з усіма не тільки в аудиторії та познайомитися з новими людьми.',
        'Можна з друзями не з KSE. Алкоголь на барі тільки 18+, бар від локації.', '/img/poster.webp', 'draft', $2) RETURNING id`,
     [brand.rows[0].id, process.env.FAKE_PAYMENTS === 'true' ? 'fake' : 'monobank']);
   const id = ev.rows[0].id;

@@ -93,7 +93,7 @@
       }).addTo(liveMap);
       liveMap.attributionControl.setPrefix(false);
       L.marker(pt, { icon: L.divIcon({ className: 'pin', html: '<span></span>', iconSize: [26, 26], iconAnchor: [13, 13] }), keyboard: false })
-        .addTo(liveMap).bindTooltip(venue, { permanent: true, direction: 'right', offset: [14, 0], className: 'pintip' });
+        .addTo(liveMap).bindTooltip(venue, { permanent: true, direction: 'top', offset: [0, -16], className: 'pintip' });
     }).catch(function () { btn.disabled = false; btn.textContent = 'Не вдалося завантажити мапу. Спробувати ще'; });
   }
 

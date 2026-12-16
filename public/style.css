@@ -81,7 +81,7 @@ th{color:var(--mute);font-weight:500}td.n,th.n{text-align:right;font-variant-num
 .livemap .leaflet-bar a,.livemap .leaflet-bar a.leaflet-disabled{background:#0B2327;color:var(--ink);border-color:var(--line)}.livemap .leaflet-bar a:hover{background:#10303a}.livemap .leaflet-bar a.leaflet-disabled{color:var(--mute);opacity:.6}.livemap .leaflet-bar{border:1px solid var(--line)}
 .livemap .leaflet-control-attribution{background:rgba(6,19,22,.8);color:var(--mute)}.livemap .leaflet-control-attribution a{color:var(--mute)}
 .pin span{display:block;width:26px;height:26px;border-radius:50%;background:var(--glow);border:5px solid #061316;box-sizing:border-box;box-shadow:0 0 0 3px var(--glow),0 0 22px rgba(156,242,255,.7)}
-.leaflet-tooltip.pintip{background:#061316;color:var(--ink);border:1.5px solid var(--glow);border-radius:10px;font:600 14px Inter,sans-serif;padding:6px 10px;box-shadow:0 0 16px rgba(156,242,255,.35)}
+.leaflet-tooltip.pintip{white-space:normal;width:max-content;max-width:min(230px,70vw);line-height:1.3;text-align:center;overflow-wrap:anywhere;background:#061316;color:var(--ink);border:1.5px solid var(--glow);border-radius:10px;font:600 14px Inter,sans-serif;padding:6px 10px;box-shadow:0 0 16px rgba(156,242,255,.35)}
 .leaflet-tooltip.pintip::before{display:none}
 .maplink{border-color:var(--glow);color:var(--ink)}.maplink svg{color:var(--glow)}.maplink:hover{background:rgba(156,242,255,.08)}@media(max-width:600px){.maplink{width:100%}}
 .promo{border:1px solid var(--line);border-radius:14px;padding:0 14px}
