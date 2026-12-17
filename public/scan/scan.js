@@ -12,8 +12,9 @@
   function restore() { try { var s = JSON.parse(localStorage.getItem('wv_scan_' + eventId) || 'null'); if (s) { cache = s.cache || {}; queue = s.queue || []; $('#synced').textContent = s.at || '—'; } else { cache = {}; queue = []; } } catch (e) { cache = {}; queue = []; } }
   function counts() {
     var vals = Object.keys(cache).map(function (k) { return cache[k]; });
-    $('#total').textContent = vals.filter(function (t) { return !t.void; }).length;
-    $('#inside').textContent = vals.filter(function (t) { return t.in; }).length;
+    // A WayForPay ticket may hold several people; a site ticket is always one.
+    $('#total').textContent = vals.reduce(function (n, t) { return n + (t.void ? 0 : (t.people || 1)); }, 0);
+    $('#inside').textContent = vals.reduce(function (n, t) { return n + (t.people ? t.used : (t.in ? 1 : 0)); }, 0);
     $('#queue').textContent = queue.length;
   }
   function online(on) { $('#net').textContent = on ? 'онлайн' : 'без інтернету'; $('#net').classList.toggle('off', !on); }
@@ -45,7 +46,8 @@
     return flush().then(function () { return api('/api/scan/events/' + eventId + '/tickets'); }).then(function (j) {
       var next = {};
       j.tickets.forEach(function (t) { next[t.code] = { type: t.type, of: t.of_group, order: t.order_code, void: t.void, in: !!t.checked_in_at, at: t.checked_in_at }; });
-      queue.forEach(function (q) { if (next[q.code]) next[q.code].in = true; });
+      (j.external || []).forEach(function (t) { next[t.code] = { type: (t.type ? t.type + ' · ' : '') + 'WayForPay', people: t.people, used: t.used, void: t.void, at: t.last_at }; });
+      queue.forEach(function (q) { var t = next[q.code]; if (t) { if (t.people) t.used = Math.min(t.people, t.used + 1); else t.in = true; } });
       cache = next; $('#synced').textContent = new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }); save(); counts(); online(true);
     }).catch(function (e) { if (e.message !== 'auth') online(false); });
   }
@@ -62,17 +64,27 @@
   window.addEventListener('online', refresh);
 
   function result(kind, text) { var r = $('#res'); r.className = 'res ' + kind; r.textContent = text; if (navigator.vibrate) navigator.vibrate(kind === 'ok' ? 80 : [60, 60, 60]); }
-  function parse(raw) { var m = String(raw).trim().toUpperCase().match(/([A-Z2-9]{14})\/?$/); return m ? m[1] : null; }
+  function parse(raw) {
+    // WayForPay: the QR holds WFPT00000000-0000, the ticket prints it without WFPT.
+    var w = String(raw).trim().match(/^(?:WFPT)?(\d{8}-\d{4})$/i); if (w) return 'WFPT' + w[1];
+    var m = String(raw).trim().toUpperCase().match(/([A-Z2-9]{14})\/?$/); return m ? m[1] : null;
+  }
+  // One QR for several people: each tap lets in one more, so friends who came together need no second scan.
+  function more(code, left) { var b = $('#more'); b.hidden = !(left > 0); b.dataset.code = code || ''; b.textContent = 'Пустити ще одного (лишилось ' + left + ')'; }
+  $('#more').onclick = function () { var c = this.dataset.code; this.hidden = true; check(c, true); };
 
-  function check(raw) {
+  function check(raw, again) {
     var code = parse(raw);
-    if (!code) { result('bad', 'Це не квиток Wave'); return; }
-    if (code === last.code && Date.now() - last.at < 4000) return; // the same QR stays in the frame
+    if (!code) { more('', 0); result('bad', 'Це не квиток Wave'); return; }
+    // While the same QR stays in the frame it is one scan: otherwise "ok" turns into "already" and a ticket for three loses passes.
+    if (!again && code === last.code && Date.now() - last.at < 2500) { last.at = Date.now(); return; }
     last = { code: code, at: Date.now() };
+    more('', 0);
     api('/api/scan/checkin', { eventId: eventId, code: code, device: DEVICE }).then(function (r) {
       online(true);
-      if (r.result === 'ok') { if (cache[code]) cache[code].in = true; save(); result('ok', 'Можна заходити · ' + r.type + (r.group ? ' · ' + r.group : '')); }
-      else result('bad', (MSG[r.result] || r.result) + (r.at ? ' о ' + new Date(r.at).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : ''));
+      if (r.result === 'ok') { var c = cache[code]; if (c) { if (c.people) c.used = c.people - (r.left || 0); else c.in = true; } save(); more(code, r.left || 0); result('ok', 'Можна заходити · ' + r.type + (r.group ? ' · ' + r.group : '')); }
+      else if (r.result === 'not_found' && /^WFPT/.test(code)) result('bad', 'Цього квитка WayForPay немає в списку. Перевір у кабінеті WayForPay');
+      else result('bad', (MSG[r.result] || r.result) + (r.group ? ' · ' + r.group : '') + (r.at ? ' о ' + new Date(r.at).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }) : ''));
       if (typeof r.inside === 'number') $('#inside').textContent = r.inside;
     }).catch(function (e) {
       if (e.message === 'auth') return;
@@ -80,12 +92,13 @@
       var t = cache[code];
       if (!t) { result('bad', 'Немає в списку на телефоні. Перевір, коли буде інтернет'); return; }
       if (t.void) { result('bad', MSG.void); return; }
-      if (t.in) { result('bad', MSG.already + ' (за даними телефона)'); return; }
-      t.in = true; queue.push({ code: code, at: new Date().toISOString() }); save(); counts();
-      result('ok', 'Можна заходити · ' + t.type + ' · без інтернету');
+      if (t.people ? t.used >= t.people : t.in) { result('bad', MSG.already + ' (за даними телефона)'); return; }
+      if (t.people) t.used++; else t.in = true;
+      queue.push({ code: code, at: new Date().toISOString() }); save(); counts(); more(code, t.people ? t.people - t.used : 0);
+      result('ok', 'Можна заходити · ' + t.type + (t.people > 1 ? ' · ' + t.used + ' з ' + t.people : '') + ' · без інтернету');
     });
   }
-  $('#manual').addEventListener('submit', function (e) { e.preventDefault(); check($('#code').value); $('#code').value = ''; });
+  $('#manual').addEventListener('submit', function (e) { e.preventDefault(); check($('#code').value, true); $('#code').value = ''; });
 
   // Camera + jsQR (works in Safari on iPhone too, unlike BarcodeDetector).
   var video = $('#video'), canvas = $('#canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
