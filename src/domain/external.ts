@@ -21,7 +21,8 @@ export const parseExternalList = (text: string, types: { name: string; people: n
   const byCode = new Map<string, ExternalTicket>();
   let skipped = 0;
   const known = [...types].sort((a, b) => b.name.length - a.name.length);
-  for (const line of text.split(/\r?\n/)) {
+  // The WayForPay CSV breaks lines inside quoted cells (the ticket type and its description), so join those first.
+  for (const line of text.replace(/"[^"]*"/g, (cell) => cell.replace(/[\r\n]+/g, ' ')).split(/\r?\n/)) {
     if (!line.trim()) continue;
     const m = line.match(PREFIXED) ?? line.match(NUMBER);
     if (!m) { skipped++; continue; }

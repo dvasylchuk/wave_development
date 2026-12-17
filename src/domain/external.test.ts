@@ -24,6 +24,11 @@ describe('WayForPay tickets', () => {
       { code: 'WFPT12345678-0003', type: 'Хвиля 2', people: 1 },
     ] });
   });
+  it('reads the WayForPay CSV, where a ticket takes two lines', () => {
+    const csv = '"№ платежу";"Тип квитка";"Номер квитка"\nWFP-SOC-1;"Квиток на трьох\nвхід для 3 людей";WFPT12345678-0001\nWFP-SOC-2;"Хвиля 2\n";WFPT12345678-0002\n';
+    expect(parseExternalList(csv, TYPES)).toEqual({ skipped: 1, tickets: [
+      { code: 'WFPT12345678-0001', type: 'Квиток на трьох', people: 3 }, { code: 'WFPT12345678-0002', type: 'Хвиля 2', people: 1 }] });
+  });
   it('a ticket for three lets in three even if the event has no such type', () => {
     expect(parseExternalList('WFPT12345678-0004 Квиток на трьох', []).tickets[0].people).toBe(3);
   });

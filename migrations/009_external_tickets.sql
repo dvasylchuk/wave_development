@@ -14,3 +14,7 @@ CREATE TABLE external_tickets (
   UNIQUE (event_id, code)
 );
 CREATE INDEX external_tickets_code_idx ON external_tickets (code);
+
+-- Id of one pass, made by the phone: a pass resent after a lost answer must not count twice.
+ALTER TABLE scans ADD COLUMN pass text;
+CREATE INDEX scans_pass_idx ON scans (pass) WHERE pass IS NOT NULL;
